@@ -1,7 +1,7 @@
 // Edge Function «ai»: módulo de IA de Korrige (generar preguntas y casos, corregir casos).
 // Solo responde a miembros de una organización con el módulo activado (tabla ai_access).
 //
-// Secretos: ANTHROPIC_API_KEY (obligatorio). Opcionales: AI_MODEL, AI_EFFORT, ALLOWED_ORIGINS.
+// Secretos: ANTHROPIC_API_KEY (obligatorio). Opcionales: ANTHROPIC_WORKSPACE_ID, AI_MODEL, AI_EFFORT, ALLOWED_ORIGINS.
 // SUPABASE_URL, SUPABASE_ANON_KEY y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase.
 import Anthropic from "npm:@anthropic-ai/sdk@^1";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -194,7 +194,9 @@ Deno.serve(async (req) => {
       .update({ ok: true, model, input_tokens: input, output_tokens: output })
       .eq("id", usage.id);
 
-  const client = new Anthropic({ apiKey: key });
+  // una clave sin espacio de trabajo asignado necesita que se le indique cuál usar
+  const workspace = Deno.env.get('ANTHROPIC_WORKSPACE_ID');
+  const client = new Anthropic({ apiKey: key, ...(workspace ? { defaultHeaders: { 'anthropic-workspace-id': workspace } } : {}) });
   try {
     if (r.action === "generate") {
       const { data: material } = await db
