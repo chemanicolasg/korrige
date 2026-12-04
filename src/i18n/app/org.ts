@@ -73,6 +73,10 @@ export const ca: Record<string, string> = {
   Guardar: 'Desa',
   'Actividad reciente de la organización': 'Activitat recent de l’organització',
   'Sin actividad todavía.': 'Encara no hi ha activitat.',
+  'Hacer propietario': 'Fes-lo propietari',
+  'Hasta 3 administradores por organización, contando al propietario. El propietario controla la organización y su facturación, y puede traspasarla a otro administrador.': 'Fins a 3 administradors per organització, comptant-hi el propietari. El propietari controla l’organització i la seva facturació, i la pot traspassar a un altre administrador.',
+  'Propietario': 'Propietari',
+  '¿Traspasar la propiedad de {org} a {email}? Pasará a controlar la organización y su facturación; tú seguirás como administrador.': 'Vols traspassar la propietat de {org} a {email}? Passarà a controlar l’organització i la seva facturació; tu continuaràs com a administrador.',
 };
 
 export const en: Record<string, string> = {
@@ -149,4 +153,8 @@ export const en: Record<string, string> = {
   Guardar: 'Save',
   'Actividad reciente de la organización': 'Recent organisation activity',
   'Sin actividad todavía.': 'No activity yet.',
+  'Hacer propietario': 'Make owner',
+  'Hasta 3 administradores por organización, contando al propietario. El propietario controla la organización y su facturación, y puede traspasarla a otro administrador.': 'Up to 3 administrators per organisation, including the owner. The owner controls the organisation and its billing, and can transfer it to another administrator.',
+  'Propietario': 'Owner',
+  '¿Traspasar la propiedad de {org} a {email}? Pasará a controlar la organización y su facturación; tú seguirás como administrador.': 'Transfer ownership of {org} to {email}? They will control the organisation and its billing; you will remain an administrator.',
 };

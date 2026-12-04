@@ -6,23 +6,80 @@ import type {
   Grading,
   TestQuestion,
 } from "../../supabase/functions/_shared/ai";
-import { MAX_MATERIAL_CHARS } from "../../supabase/functions/_shared/ai";
+import {
+  FolderNode,
+  MAX_CONTEXT_CHARS,
+  MAX_MATERIAL_CHARS,
+  folderChain,
+  folderSubtree,
+  standingInstructions,
+} from "../../supabase/functions/_shared/ai";
 
 export type { CaseItem, ErrorType, Grading, TestQuestion };
-export { MAX_MATERIAL_CHARS };
+export {
+  MAX_CONTEXT_CHARS,
+  MAX_MATERIAL_CHARS,
+  folderChain,
+  folderSubtree,
+  standingInstructions,
+};
+
+/** Curso, tema o carpeta del asistente. */
+export interface AiFolder extends FolderNode {
+  org_id: string;
+  created_at: string;
+}
+/** Columnas de un material sin su texto (que puede pesar mucho y solo se carga al abrirlo). */
+export const MATERIAL_COLUMNS = "id, org_id, folder_id, kind, title, chars, created_at";
+
+/** Nombre del nivel según la profundidad: 1 curso, 2 tema, 3 o más carpeta. */
+export const levelName = (depth: number): string =>
+  depth <= 1 ? tr("Curso") : depth === 2 ? tr("Tema") : tr("Carpeta");
+
+/**
+ * Materiales que cuentan en una carpeta:
+ *  · own       los que están guardados en ella
+ *  · inherited los de los niveles superiores (y los generales de la organización)
+ *  · below     los de las carpetas que cuelgan de ella
+ */
+export function scopeMaterials(
+  materials: AiMaterial[],
+  folders: FolderNode[],
+  folderId: string | null,
+) {
+  const above = new Set<string | null>(
+    folderChain(folders, folderId)
+      .slice(0, -1)
+      .map((f) => f.id),
+  );
+  if (folderId) above.add(null);
+  const sub = folderSubtree(folders, folderId);
+  const own: AiMaterial[] = [];
+  const inherited: AiMaterial[] = [];
+  const below: AiMaterial[] = [];
+  for (const m of materials) {
+    if (m.folder_id === folderId) own.push(m);
+    else if (above.has(m.folder_id)) inherited.push(m);
+    else if (m.folder_id && sub.has(m.folder_id)) below.push(m);
+  }
+  return { own, inherited, below };
+}
 
 export interface AiMaterial {
   id: string;
   org_id: string;
+  folder_id: string | null;
   kind: "temario" | "estilo";
   title: string;
-  content: string;
+  /** Longitud del texto. */
+  chars: number;
   created_at: string;
 }
 export type CheckedQuestion = TestQuestion & { cita_verificada?: boolean };
 export interface AiItem {
   id: string;
   org_id: string;
+  folder_id: string | null;
   material_id: string | null;
   kind: "test" | "caso";
   topic: string;
@@ -32,6 +89,7 @@ export interface AiItem {
 export interface AiGrading {
   id: string;
   org_id: string;
+  folder_id: string | null;
   item_id: string | null;
   student_label: string;
   group_label: string;
@@ -82,6 +140,11 @@ export function aiErrorMessage(code: string): string {
       "No se ha podido generar nada válido con este temario. Comprueba que el texto es legible y vuelve a probar.",
     ),
     material_not_found: tr("Ese temario ya no existe. Vuelve a subirlo."),
+    folder_not_found: tr("Esa carpeta ya no existe."),
+    ai_context_too_big: tr(
+      "Has elegido demasiado temario para una sola vez. Desmarca algunos documentos o genera desde un tema concreto.",
+    ),
+    material_ids: tr("Elige al menos un documento del temario."),
     item_not_found: tr("Ese caso práctico ya no existe."),
     forbidden: tr("Tu organización no tiene activado el módulo de IA."),
     answer: tr("La respuesta del alumno es demasiado corta para corregirla."),

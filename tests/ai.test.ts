@@ -8,12 +8,16 @@ import {
   generatePrompt,
   normalizeGrading,
   parseRequest,
+  folderChain,
+  folderSubtree,
+  standingInstructions,
 } from "../supabase/functions/_shared/ai";
 import {
   AiGrading,
   aiStats,
   docxXmlToText,
   itemsAsText,
+  scopeMaterials,
   level,
 } from "../src/lib/ai";
 
@@ -25,7 +29,8 @@ describe("petición a la función ai", () => {
     const r = parseRequest({
       action: "generate",
       org_id: ORG,
-      material_id: MAT,
+      folder_id: null,
+      material_ids: [MAT],
       kind: "test",
       count: "10",
       difficulty: "rara",
@@ -36,7 +41,8 @@ describe("petición a la función ai", () => {
       req: {
         action: "generate",
         org_id: ORG,
-        material_id: MAT,
+        folder_id: null,
+        material_ids: [MAT],
         kind: "test",
         count: 10,
         options: 4,
@@ -147,7 +153,8 @@ describe("esquemas y prompts", () => {
     const p = generatePrompt({
       action: "generate",
       org_id: ORG,
-      material_id: MAT,
+      folder_id: null,
+      material_ids: [MAT],
       kind: "test",
       count: 7,
       options: 3,
@@ -293,6 +300,7 @@ describe("texto", () => {
       {
         id: "1",
         org_id: ORG,
+        folder_id: null,
         material_id: null,
         kind: "test",
         topic: "",
@@ -311,5 +319,88 @@ describe("texto", () => {
     expect(txt).toContain("1. ¿Plazo?");
     expect(txt).toContain("B) Dos");
     expect(txt).toContain("Respuesta correcta: B");
+  });
+});
+
+describe("IA · carpetas", () => {
+  const f = (id: string, parent_id: string | null, instructions = "") => ({
+    id,
+    parent_id,
+    name: id.toUpperCase(),
+    instructions,
+  });
+  const tree = [
+    f("curso", null, "cuatro opciones"),
+    f("tema1", "curso", "sin negativas"),
+    f("tema2", "curso"),
+    f("carpeta", "tema1"),
+    f("otro", null),
+  ];
+  const mat = (id: string, folder_id: string | null) => ({
+    id,
+    org_id: ORG,
+    folder_id,
+    kind: "temario" as const,
+    title: id,
+    chars: 10,
+    created_at: "",
+  });
+  it("el camino va del curso a la carpeta", () => {
+    expect(folderChain(tree, "carpeta").map((x) => x.id)).toEqual([
+      "curso",
+      "tema1",
+      "carpeta",
+    ]);
+    expect(folderChain(tree, null)).toEqual([]);
+    expect(folderChain(tree, "no-existe")).toEqual([]);
+  });
+  it("el subárbol incluye todo lo que cuelga", () => {
+    expect([...folderSubtree(tree, "curso")].sort()).toEqual([
+      "carpeta",
+      "curso",
+      "tema1",
+      "tema2",
+    ]);
+    expect(folderSubtree(tree, null).size).toBe(5);
+  });
+  it("las instrucciones se acumulan de lo general a lo particular", () => {
+    expect(
+      standingInstructions("en catalán", folderChain(tree, "carpeta")),
+    ).toBe(
+      "- General: en catalán\n- CURSO: cuatro opciones\n- TEMA1: sin negativas",
+    );
+    expect(standingInstructions("", folderChain(tree, "otro"))).toBe("");
+  });
+  it("reparte los materiales en propios, heredados y de niveles inferiores", () => {
+    const ms = [
+      mat("general", null),
+      mat("del-curso", "curso"),
+      mat("del-tema", "tema1"),
+      mat("de-la-carpeta", "carpeta"),
+      mat("de-otro-tema", "tema2"),
+      mat("de-otro-curso", "otro"),
+    ];
+    const s = scopeMaterials(ms, tree, "tema1");
+    expect(s.own.map((m) => m.id)).toEqual(["del-tema"]);
+    expect(s.inherited.map((m) => m.id)).toEqual(["general", "del-curso"]);
+    expect(s.below.map((m) => m.id)).toEqual(["de-la-carpeta"]);
+    const root = scopeMaterials(ms, tree, null);
+    expect(root.own.map((m) => m.id)).toEqual(["general"]);
+    expect(root.inherited).toEqual([]);
+    expect(root.below).toHaveLength(5);
+  });
+  it("valida la carpeta y la lista de temarios de la petición", () => {
+    const base = { action: "generate", org_id: ORG, kind: "test", count: 5 };
+    expect(parseRequest({ ...base, material_ids: [] })).toEqual({
+      ok: false,
+      error: "material_ids",
+    });
+    expect(
+      parseRequest({ ...base, material_ids: [MAT], folder_id: "x" }),
+    ).toEqual({ ok: false, error: "folder_id" });
+    const r = parseRequest({ ...base, material_ids: [MAT, MAT], folder_id: ORG });
+    expect(r.ok && r.req.action === "generate" && r.req.material_ids).toEqual([
+      MAT,
+    ]);
   });
 });

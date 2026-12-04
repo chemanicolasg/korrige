@@ -8,8 +8,10 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   CASE_SCHEMA,
   CaseItem,
+  FolderNode,
   GRADE_SCHEMA,
   Grading,
+  MAX_CONTEXT_CHARS,
   MAX_STYLE_CHARS,
   SYSTEM_GENERATE,
   SYSTEM_GRADE,
@@ -17,10 +19,12 @@ import {
   TestQuestion,
   caseAsText,
   checkQuestions,
+  folderChain,
   generatePrompt,
   gradePrompt,
   normalizeGrading,
   parseRequest,
+  standingInstructions,
 } from "../_shared/ai.ts";
 import { corsHeaders } from "../_shared/stripe.ts";
 
@@ -199,26 +203,51 @@ Deno.serve(async (req) => {
   const client = new Anthropic({ apiKey: key, ...(workspace ? { defaultHeaders: { 'anthropic-workspace-id': workspace } } : {}) });
   try {
     if (r.action === "generate") {
-      const { data: material } = await db
-        .from("ai_materials")
-        .select("id, org_id, kind, title, content")
-        .eq("id", r.material_id)
-        .maybeSingle();
-      if (
-        !material ||
-        material.org_id !== r.org_id ||
-        material.kind !== "temario"
-      )
+      const [{ data: found }, { data: folderRows }, { data: settings }] =
+        await Promise.all([
+          db
+            .from("ai_materials")
+            .select("id, org_id, kind, title, content")
+            .in("id", r.material_ids),
+          db
+            .from("ai_folders")
+            .select("id, parent_id, name, instructions")
+            .eq("org_id", r.org_id),
+          db
+            .from("ai_settings")
+            .select("instructions")
+            .eq("org_id", r.org_id)
+            .maybeSingle(),
+        ]);
+      // siempre en el mismo orden: así la caché del temario sirve entre generaciones
+      const materials = (found ?? [])
+        .filter((m) => m.org_id === r.org_id && m.kind === "temario")
+        .sort((a, b) => a.id.localeCompare(b.id));
+      if (materials.length !== r.material_ids.length)
         return json(req, 404, { ok: false, error: "material_not_found" });
+      const source = materials.map((m) => m.content).join("\n\n");
+      if (source.length > MAX_CONTEXT_CHARS)
+        return json(req, 413, { ok: false, error: "ai_context_too_big" });
+      const folders = (folderRows ?? []) as FolderNode[];
+      const chain = folderChain(folders, r.folder_id);
+      if (r.folder_id && !chain.length)
+        return json(req, 404, { ok: false, error: "folder_not_found" });
+      const standing = standingInstructions(settings?.instructions ?? "", chain);
+
+      // ejemplos de estilo: los de la carpeta primero, luego los de cada nivel superior y los generales
       const { data: styles } = await db
         .from("ai_materials")
-        .select("title, content")
+        .select("title, content, folder_id, created_at")
         .eq("org_id", r.org_id)
         .eq("kind", "estilo")
         .order("created_at", { ascending: false })
-        .limit(5);
+        .limit(60);
+      const near = [...chain].reverse().map((f) => f.id as string | null);
+      near.push(null);
       let room = MAX_STYLE_CHARS;
       const style = (styles ?? [])
+        .filter((s) => near.includes(s.folder_id))
+        .sort((a, b) => near.indexOf(a.folder_id) - near.indexOf(b.folder_id))
         .map((s) => {
           const part = s.content.slice(0, room);
           room -= part.length;
@@ -228,12 +257,14 @@ Deno.serve(async (req) => {
         .join("\n\n");
 
       const content: Anthropic.Beta.BetaContentBlockParam[] = [
-        // el temario va primero y con caché: varias generaciones seguidas sobre el mismo tema lo reutilizan
-        {
-          type: "text",
-          text: `<temario titulo="${material.title.replace(/"/g, "'")}">\n${material.content}\n</temario>`,
-          cache_control: { type: "ephemeral" },
-        },
+        // el temario va primero y con caché: varias generaciones seguidas sobre lo mismo lo reutilizan
+        ...materials.map((m, i) => ({
+          type: "text" as const,
+          text: `<temario titulo="${m.title.replace(/"/g, "'")}">\n${m.content}\n</temario>`,
+          ...(i === materials.length - 1
+            ? { cache_control: { type: "ephemeral" as const } }
+            : {}),
+        })),
         ...(style
           ? [
               {
@@ -242,8 +273,13 @@ Deno.serve(async (req) => {
               },
             ]
           : []),
-        { type: "text", text: generatePrompt(r) },
+        { type: "text", text: generatePrompt(r, standing) },
       ];
+      const placed = {
+        org_id: r.org_id,
+        folder_id: r.folder_id,
+        material_id: materials.length === 1 ? materials[0].id : null,
+      };
 
       if (r.kind === "test") {
         const out = await ask<{ preguntas: TestQuestion[]; avisos: string[] }>(
@@ -254,7 +290,7 @@ Deno.serve(async (req) => {
         );
         const { questions, dropped } = checkQuestions(
           out.data.preguntas ?? [],
-          material.content,
+          source,
           r.options,
         );
         await settle(out.model, out.input, out.output);
@@ -264,8 +300,7 @@ Deno.serve(async (req) => {
           .from("ai_items")
           .insert(
             questions.map((q) => ({
-              org_id: r.org_id,
-              material_id: material.id,
+              ...placed,
               kind: "test",
               topic: q.tema.slice(0, 200),
               payload: q,
@@ -296,8 +331,7 @@ Deno.serve(async (req) => {
         .from("ai_items")
         .insert(
           cases.map((c) => ({
-            org_id: r.org_id,
-            material_id: material.id,
+            ...placed,
             kind: "caso",
             topic: c.tema.slice(0, 200),
             payload: c,
@@ -318,10 +352,11 @@ Deno.serve(async (req) => {
     let rubric = r.rubric;
     let caseTitle = "";
     let topic = "";
+    let folderId = r.folder_id;
     if (r.item_id) {
       const { data: item } = await db
         .from("ai_items")
-        .select("id, org_id, kind, topic, payload")
+        .select("id, org_id, kind, topic, payload, folder_id")
         .eq("id", r.item_id)
         .maybeSingle();
       if (!item || item.org_id !== r.org_id || item.kind !== "caso")
@@ -330,6 +365,8 @@ Deno.serve(async (req) => {
       ({ caseText, rubric } = caseAsText(c));
       caseTitle = c.titulo;
       topic = item.topic;
+      // la corrección se guarda donde está el caso
+      folderId = item.folder_id ?? folderId;
     }
     const out = await ask<Grading>(
       client,
@@ -343,6 +380,7 @@ Deno.serve(async (req) => {
       .from("ai_gradings")
       .insert({
         org_id: r.org_id,
+        folder_id: folderId,
         item_id: r.item_id,
         student_label: r.student_label,
         group_label: r.group_label,

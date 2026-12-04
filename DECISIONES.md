@@ -84,4 +84,9 @@ Proyecto **Korrige** (`cjjwxnotywppigmdrkyq`, región eu-west-3, París), creado
 28. **Todo sale del temario subido.** Cada pregunta trae una cita literal, y el servidor comprueba que esa cita aparece en el texto: en pantalla se marca en verde si está y en ámbar si hay que revisarla. Es un borrador para el preparador, no material listo para el alumno.
 29. **El texto de los documentos se extrae en el navegador** (PDF con pdf.js, Word con el lector de zip de SheetJS). Un PDF escaneado se rechaza con un aviso; no hay OCR. Máximo 200.000 caracteres por documento: un tema, no el temario entero.
 30. **Las correcciones se guardan con un alias del alumno**, no con su nombre. «Resultados» se calcula en el navegador a partir de esas correcciones (`aiStats`).
+31. **Curso → tema → carpeta, con memoria.** El asistente se organiza en un árbol (`ai_folders`, 4 niveles como mucho). Cada nivel guarda su temario, sus ejemplos de estilo y unas instrucciones permanentes. Al generar desde un nivel se usa el temario de ese nivel, el de lo que cuelga de él y el de los niveles superiores (se puede desmarcar), y las instrucciones y los ejemplos se aplican solos, de lo general a lo particular. Tope de 300.000 caracteres de temario por generación. Los administradores organizan el árbol y las instrucciones; cualquier miembro sube materiales y genera.
+
+## Propietario y administradores
+
+32. **Un propietario y hasta 3 administradores por organización** (el propietario cuenta). El propietario (`organizations.owner_id`) es quien crea la organización; no se le puede quitar ni degradar, y solo él puede traspasar la propiedad a otro administrador (`transfer_org_ownership`). El tope se impone en la base de datos, también para las invitaciones. La facturación de organización todavía no existe en Stripe (Academy se activa a mano): cuando exista, será del propietario.
 

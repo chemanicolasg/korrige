@@ -22,11 +22,14 @@ interface Usage {
 export default function OrgPage() {
   const { db, org, role, user, refresh } = useSession();
   const admin = role === 'admin';
+  const owner = !!org.owner_id && org.owner_id === user.id;
   const [members, setMembers] = useState<(Membership & { profile?: Profile })[] | null>(null);
   const [usage, setUsage] = useState<Usage[]>([]);
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [log, setLog] = useState<AuditEntry[]>([]);
   const [error, setError] = useState('');
+  /** Tope de 3 administradores: cuentan los que ya lo son y las invitaciones pendientes como administrador. */
+  const adminsFull = (members?.filter((m) => m.role === 'admin').length ?? 0) + invites.filter((i) => i.role === 'admin' && !i.accepted_at).length >= 3;
   const [name, setName] = useState(org.name);
   const [retention, setRetention] = useState(org.retention_months ? String(org.retention_months) : '');
   const [email, setEmail] = useState('');
@@ -178,10 +181,16 @@ export default function OrgPage() {
                   <td className="td">{m.profile?.full_name || '—'}</td>
                   <td className="td">{m.profile?.email}</td>
                   <td className="td">
-                    {admin && m.user_id !== user.id ? (
+                    {m.user_id === org.owner_id ? (
+                      <>
+                        {tr('Administrador')} <span className="badge ml-1 bg-brand-50 text-brand-800">{tr('Propietario')}</span>
+                      </>
+                    ) : admin && m.user_id !== user.id ? (
                       <select className="input w-auto py-1" aria-label={tr('Rol de {email}', { email: String(m.profile?.email) })} value={m.role} onChange={(e) => void act(() => db.update('memberships', { org_id: org.id, user_id: m.user_id }, { role: e.target.value }))}>
                         <option value="profesor">{tr('Profesor')}</option>
-                        <option value="admin">{tr('Administrador')}</option>
+                        <option value="admin" disabled={m.role !== 'admin' && adminsFull}>
+                          {tr('Administrador')}
+                        </option>
                       </select>
                     ) : m.role === 'admin' ? (
                       tr('Administrador')
@@ -195,7 +204,21 @@ export default function OrgPage() {
                       <td className="td tabular-nums">{use(m.user_id)?.n_sheets ?? 0}</td>
                       <td className="td text-slate-600">{fmtDateTime(use(m.user_id)?.last_activity)}</td>
                       <td className="td text-right">
-                        {m.user_id !== user.id && (
+                        {owner && m.role === 'admin' && m.user_id !== user.id && (
+                          <button
+                            className="mr-3 text-xs text-brand-800 hover:underline"
+                            onClick={() =>
+                              confirm(tr('¿Traspasar la propiedad de {org} a {email}? Pasará a controlar la organización y su facturación; tú seguirás como administrador.', { org: org.name, email: String(m.profile?.email) })) &&
+                              void act(async () => {
+                                await db.rpc('transfer_org_ownership', { p_org: org.id, p_user: m.user_id });
+                                await refresh();
+                              })
+                            }
+                          >
+                            {tr('Hacer propietario')}
+                          </button>
+                        )}
+                        {m.user_id !== user.id && m.user_id !== org.owner_id && (
                           <button
                             className="text-xs text-red-700 hover:underline"
                             onClick={() => confirm(tr('¿Quitar a {email} de la organización? Sus exámenes se conservan y los seguirán viendo los administradores.', { email: String(m.profile?.email) })) && void act(() => db.remove('memberships', { org_id: org.id, user_id: m.user_id }))}
@@ -211,6 +234,9 @@ export default function OrgPage() {
             </tbody>
           </table>
         </div>
+        <p className="mt-3 text-xs text-slate-500">
+          {tr('Hasta 3 administradores por organización, contando al propietario. El propietario controla la organización y su facturación, y puede traspasarla a otro administrador.')}
+        </p>
         {!admin && <p className="mt-3 text-xs text-slate-500">{tr('Solo los administradores pueden invitar profesores y cambiar la configuración.')}</p>}
       </section>
 
@@ -229,7 +255,9 @@ export default function OrgPage() {
                   <input className="input max-w-xs" type="email" required placeholder="profesor@universidad.es" aria-label={tr('Email del profesor')} value={email} onChange={(e) => setEmail(e.target.value)} />
                   <select className="input w-auto" aria-label={tr('Rol')} value={invRole} onChange={(e) => setInvRole(e.target.value as OrgRole)}>
                     <option value="profesor">{tr('Profesor')}</option>
-                    <option value="admin">{tr('Administrador')}</option>
+                    <option value="admin" disabled={adminsFull}>
+                      {tr('Administrador')}
+                    </option>
                   </select>
                   <button className="btn-primary">{tr('Invitar')}</button>
                 </form>

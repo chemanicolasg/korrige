@@ -15,6 +15,8 @@ export const STATUS_LABEL: Record<ExamStatus, string> = {
 export interface Organization {
   id: string;
   name: string;
+  /** Propietario: el administrador que controla la organización y su facturación. */
+  owner_id?: string | null;
   retention_months: number | null;
   exam_defaults?: ExamDefaults | null;
   created_at: string;

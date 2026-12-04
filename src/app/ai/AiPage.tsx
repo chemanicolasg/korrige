@@ -20,6 +20,7 @@ import {
 } from "../../components/ui";
 import { tr, trn } from "../../i18n/app";
 import {
+  AiFolder,
   AiGrading,
   AiItem,
   AiMaterial,
@@ -27,8 +28,14 @@ import {
   CaseItem,
   CheckedQuestion,
   Level,
+  MATERIAL_COLUMNS,
+  MAX_CONTEXT_CHARS,
   MAX_MATERIAL_CHARS,
   aiErrorMessage,
+  folderChain,
+  folderSubtree,
+  levelName,
+  scopeMaterials,
   aiStats,
   errorLabel,
   extractText,
@@ -82,9 +89,20 @@ function Tag({ lv, children }: { lv: Level; children?: ReactNode }) {
 }
 
 interface Ctx {
+  /** Todos los materiales de la organización (sin el texto). */
   materials: AiMaterial[];
+  /** Preguntas y correcciones de la carpeta abierta y de lo que cuelga de ella. */
   items: AiItem[];
   gradings: AiGrading[];
+  folders: AiFolder[];
+  /** Carpeta abierta (null = la organización entera). */
+  folderId: string | null;
+  /** Camino desde el curso hasta la carpeta abierta. */
+  chain: AiFolder[];
+  /** Instrucciones generales de la organización. */
+  orgInstructions: string;
+  admin: boolean;
+  open: (id: string | null) => void;
   reload: () => Promise<void>;
   call: <T>(body: Record<string, unknown>) => Promise<T>;
 }
@@ -94,6 +112,15 @@ interface Ctx {
 // ---------------------------------------------------------------------------
 
 const STEPS = (): { title: string; text: string; tip: string }[] => [
+  {
+    title: tr("Organiza por cursos, temas y carpetas"),
+    text: tr(
+      "Arriba ves dónde estás. Crea un curso, dentro sus temas y, si hace falta, carpetas. Cada nivel guarda su temario, sus ejemplos y sus instrucciones, y no hay que volver a subirlos.",
+    ),
+    tip: tr(
+      "Lo que pongas en un curso vale para todos sus temas; lo de un tema, solo para ese tema.",
+    ),
+  },
   {
     title: tr("Sube un tema del temario"),
     text: tr(
@@ -188,9 +215,11 @@ function AiTutorial({ onClose }: { onClose: () => void }) {
 
 function MaterialForm({
   kind,
+  folderId,
   onSaved,
 }: {
   kind: AiMaterial["kind"];
+  folderId: string | null;
   onSaved: () => Promise<void>;
 }) {
   const { db, org } = useSession();
@@ -224,6 +253,7 @@ function MaterialForm({
     try {
       await db.insert("ai_materials", {
         org_id: org.id,
+        folder_id: folderId,
         kind,
         title: title.trim(),
         content: content.trim(),
@@ -302,10 +332,132 @@ function MaterialForm({
   );
 }
 
+/** Instrucciones que la carpeta «recuerda»: se aplican a todo lo que se genere en ella y por debajo. */
+function Instructions({ ctx }: { ctx: Ctx }) {
+  const { db, org } = useSession();
+  const current = ctx.chain[ctx.chain.length - 1];
+  const saved = current ? current.instructions : ctx.orgInstructions;
+  const [value, setValue] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => setValue(saved), [saved, ctx.folderId]);
+  const above = [
+    ...(current && ctx.orgInstructions.trim()
+      ? [{ name: org.name, text: ctx.orgInstructions }]
+      : []),
+    ...ctx.chain
+      .slice(0, -1)
+      .filter((f) => f.instructions.trim())
+      .map((f) => ({ name: f.name, text: f.instructions })),
+  ];
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (current)
+        await db.update(
+          "ai_folders",
+          { id: current.id },
+          { instructions: value.trim() },
+        );
+      else
+        await db.upsert(
+          "ai_settings",
+          {
+            org_id: org.id,
+            instructions: value.trim(),
+            updated_at: new Date().toISOString(),
+          },
+          "org_id",
+        );
+      await ctx.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card p-5" data-testid="ai-instructions">
+      <h2 className="text-base font-semibold">
+        {current
+          ? tr("Instrucciones de «{name}»", { name: current.name })
+          : tr("Instrucciones generales")}
+      </h2>
+      <p className="mt-1 text-sm text-slate-600">
+        {tr(
+          "Cómo queréis las preguntas y los casos aquí: estilo, nivel, qué evitar. Se guardan y se aplican solas cada vez que se genere en este nivel o en los que cuelgan de él.",
+        )}
+      </p>
+      {above.length > 0 && (
+        <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          <p className="font-medium text-slate-700">
+            {tr("También se aplican las de los niveles superiores:")}
+          </p>
+          <ul className="mt-1 space-y-1">
+            {above.map((a) => (
+              <li key={a.name}>
+                <span className="font-medium">{a.name}:</span> {a.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <form onSubmit={save} className="mt-3 space-y-3">
+        <textarea
+          className="input min-h-[6rem]"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          maxLength={4000}
+          readOnly={!ctx.admin}
+          aria-label={tr("Instrucciones")}
+          placeholder={tr(
+            "Por ejemplo: «Preguntas de 4 opciones, sin negativas. Enunciados cortos, como en el examen de la Generalitat. Los casos, siempre con fechas concretas para calcular plazos».",
+          )}
+        />
+        <ErrorBox error={error} />
+        {ctx.admin ? (
+          <button
+            className="btn-primary"
+            disabled={busy || value.trim() === saved.trim()}
+          >
+            {tr("Guardar instrucciones")}
+          </button>
+        ) : (
+          <p className="text-xs text-slate-500">
+            {tr("Solo los administradores pueden cambiar las instrucciones.")}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+
 function Materials({ ctx }: { ctx: Ctx }) {
   const { db } = useSession();
-  const [open, setOpen] = useState<AiMaterial | null>(null);
+  const [open, setOpen] = useState<{ title: string; content: string } | null>(
+    null,
+  );
   const [error, setError] = useState("");
+  const scope = useMemo(
+    () => scopeMaterials(ctx.materials, ctx.folders, ctx.folderId),
+    [ctx.materials, ctx.folders, ctx.folderId],
+  );
+  const folderName = (id: string | null) =>
+    ctx.folders.find((f) => f.id === id)?.name ?? tr("General");
+  async function show(m: AiMaterial) {
+    try {
+      const [row] = await db.select<{ content: string }>(
+        "ai_materials",
+        { id: m.id },
+        { columns: "content" },
+      );
+      setOpen({ title: m.title, content: row?.content ?? "" });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   async function remove(m: AiMaterial) {
     if (
       !confirm(
@@ -322,42 +474,66 @@ function Materials({ ctx }: { ctx: Ctx }) {
       setError((e as Error).message);
     }
   }
+  const row = (m: AiMaterial, mine: boolean) => (
+    <li
+      key={m.id}
+      className="flex items-center justify-between gap-3 py-2 text-sm"
+    >
+      <button
+        className="min-w-0 truncate text-left font-medium text-brand-800 hover:underline"
+        onClick={() => void show(m)}
+      >
+        {m.title}
+      </button>
+      <span className="flex shrink-0 items-center gap-3 text-xs text-slate-500">
+        {mine ? (
+          <>
+            {tr("{n} caracteres", { n: m.chars.toLocaleString() })}
+            <button
+              className="btn-ghost btn-sm text-red-700"
+              onClick={() => void remove(m)}
+            >
+              {tr("Eliminar")}
+            </button>
+          </>
+        ) : (
+          <span className="badge bg-slate-100 text-slate-600">
+            {tr("de «{name}»", { name: folderName(m.folder_id) })}
+          </span>
+        )}
+      </span>
+    </li>
+  );
   const block = (kind: AiMaterial["kind"], title: string, help: string) => {
-    const list = ctx.materials.filter((m) => m.kind === kind);
+    const own = scope.own.filter((m) => m.kind === kind);
+    const others = [...scope.inherited, ...scope.below].filter(
+      (m) => m.kind === kind,
+    );
     return (
       <section className="card p-5" data-testid={`ai-materials-${kind}`}>
         <h2 className="text-base font-semibold">{title}</h2>
         <p className="mt-1 text-sm text-slate-600">{help}</p>
-        {list.length > 0 && (
+        {own.length > 0 && (
           <ul className="mt-4 divide-y divide-slate-200 border-y border-slate-200">
-            {list.map((m) => (
-              <li
-                key={m.id}
-                className="flex items-center justify-between gap-3 py-2 text-sm"
-              >
-                <button
-                  className="min-w-0 truncate text-left font-medium text-brand-800 hover:underline"
-                  onClick={() => setOpen(m)}
-                >
-                  {m.title}
-                </button>
-                <span className="flex shrink-0 items-center gap-3 text-xs text-slate-500">
-                  {tr("{n} caracteres", {
-                    n: m.content.length.toLocaleString(),
-                  })}
-                  <button
-                    className="btn-ghost btn-sm text-red-700"
-                    onClick={() => void remove(m)}
-                  >
-                    {tr("Eliminar")}
-                  </button>
-                </span>
-              </li>
-            ))}
+            {own.map((m) => row(m, true))}
           </ul>
         )}
+        {others.length > 0 && (
+          <>
+            <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-500">
+              {tr("También disponibles aquí (de otros niveles)")}
+            </p>
+            <ul className="mt-1 divide-y divide-slate-200 border-y border-slate-200">
+              {others.map((m) => row(m, false))}
+            </ul>
+          </>
+        )}
         <div className="mt-4">
-          <MaterialForm kind={kind} onSaved={ctx.reload} />
+          <MaterialForm
+            kind={kind}
+            folderId={ctx.folderId}
+            onSaved={ctx.reload}
+          />
         </div>
       </section>
     );
@@ -365,6 +541,7 @@ function Materials({ ctx }: { ctx: Ctx }) {
   return (
     <div className="space-y-4">
       <ErrorBox error={error} />
+      <Instructions ctx={ctx} />
       <div className="grid gap-4 lg:grid-cols-2">
         {block(
           "temario",
@@ -483,8 +660,17 @@ function CaseCard({ c }: { c: CaseItem }) {
 
 function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const { db } = useSession();
-  const temarios = ctx.materials.filter((m) => m.kind === "temario");
-  const [materialId, setMaterialId] = useState("");
+  const temarios = useMemo(() => {
+    const sc = scopeMaterials(ctx.materials, ctx.folders, ctx.folderId);
+    return [...sc.own, ...sc.below, ...sc.inherited].filter(
+      (m) => m.kind === "temario",
+    );
+  }, [ctx.materials, ctx.folders, ctx.folderId]);
+  /** Documentos desmarcados (por defecto se usan todos los de la carpeta). */
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const chosen = temarios.filter((m) => !skipped.includes(m.id));
+  const chosenChars = chosen.reduce((n, m) => n + m.chars, 0);
+  const tooMuch = chosenChars > MAX_CONTEXT_CHARS;
   const [kind, setKind] = useState<"test" | "caso">("test");
   const [count, setCount] = useState(10);
   const [options, setOptions] = useState(4);
@@ -495,7 +681,6 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const [notes, setNotes] = useState<string[]>([]);
   const [filter, setFilter] = useState<"todo" | "test" | "caso">("todo");
   const [copied, setCopied] = useState(false);
-  const mid = materialId || temarios[0]?.id || "";
   const max = kind === "test" ? 20 : 3;
   const shown = ctx.items.filter((i) => filter === "todo" || i.kind === filter);
 
@@ -527,7 +712,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         notes: string[];
       }>({
         action: "generate",
-        material_id: mid,
+        material_ids: chosen.map((m) => m.id),
         kind,
         count: Math.min(count, max),
         options,
@@ -577,19 +762,50 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         className="card h-fit space-y-4 p-5"
         data-testid="ai-generate-form"
       >
-        <Field label={tr("Tema")}>
-          <select
-            className="input"
-            value={mid}
-            onChange={(e) => setMaterialId(e.target.value)}
-          >
+        <fieldset>
+          <legend className="label">
+            {tr("Temario que se usa ({n} de {total})", {
+              n: chosen.length,
+              total: temarios.length,
+            })}
+          </legend>
+          <ul className="max-h-48 space-y-1 overflow-auto rounded-lg border border-slate-200 p-2 text-sm">
             {temarios.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-              </option>
+              <li key={m.id}>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={!skipped.includes(m.id)}
+                    onChange={(e) =>
+                      setSkipped((x) =>
+                        e.target.checked
+                          ? x.filter((id) => id !== m.id)
+                          : [...x, m.id],
+                      )
+                    }
+                  />
+                  <span className="min-w-0 break-words">{m.title}</span>
+                </label>
+              </li>
             ))}
-          </select>
-        </Field>
+          </ul>
+          <span
+            className={`mt-1 block text-xs ${tooMuch ? "text-red-700" : "text-slate-500"}`}
+          >
+            {tooMuch
+              ? tr(
+                  "Demasiado texto para una sola vez ({n} de {max} caracteres): desmarca algún documento.",
+                  {
+                    n: chosenChars.toLocaleString(),
+                    max: MAX_CONTEXT_CHARS.toLocaleString(),
+                  },
+                )
+              : tr(
+                  "Las instrucciones y los ejemplos de estilo guardados se aplican solos.",
+                )}
+          </span>
+        </fieldset>
         <Field label={tr("Qué generar")}>
           <select
             className="input"
@@ -644,7 +860,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         <Field
           label={tr("Indicaciones (opcional)")}
           hint={tr(
-            "Por ejemplo: «céntrate en los plazos» o «solo el capítulo II».",
+            "Solo para esta vez. Por ejemplo: «céntrate en los plazos» o «solo el capítulo II».",
           )}
         >
           <textarea
@@ -654,7 +870,10 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
             maxLength={1000}
           />
         </Field>
-        <button className="btn-primary w-full" disabled={busy}>
+        <button
+          className="btn-primary w-full"
+          disabled={busy || tooMuch || !chosen.length}
+        >
           {busy ? tr("Generando… puede tardar un minuto") : tr("Generar")}
         </button>
         <ErrorBox error={error} />
@@ -1308,20 +1527,226 @@ function Results({ ctx, goGrade }: { ctx: Ctx; goGrade: () => void }) {
 // Página
 // ---------------------------------------------------------------------------
 
+/** Dónde estás (organización › curso › tema › carpeta) y lo que cuelga de ahí. */
+function FolderBar({ ctx }: { ctx: Ctx }) {
+  const { db, org } = useSession();
+  const [form, setForm] = useState<{
+    mode: "new" | "rename";
+    name: string;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const current = ctx.chain[ctx.chain.length - 1];
+  const depth = ctx.chain.length;
+  const children = ctx.folders
+    .filter((f) => f.parent_id === ctx.folderId)
+    .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+  const newLabel =
+    depth === 0
+      ? tr("Nuevo curso")
+      : depth === 1
+        ? tr("Nuevo tema")
+        : tr("Nueva carpeta");
+  const canNest = depth < 4;
+  const count = (id: string) => {
+    const sub = folderSubtree(ctx.folders, id);
+    return ctx.materials.filter((m) => m.folder_id && sub.has(m.folder_id))
+      .length;
+  };
+  useEffect(() => {
+    setForm(null);
+    setError("");
+  }, [ctx.folderId]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const name = form?.name.trim();
+    if (!form || !name) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (form.mode === "rename" && current)
+        await db.update("ai_folders", { id: current.id }, { name });
+      else {
+        const [f] = await db.insert<AiFolder>("ai_folders", {
+          org_id: org.id,
+          parent_id: ctx.folderId,
+          name,
+        });
+        await ctx.reload();
+        setForm(null);
+        ctx.open(f.id);
+        return;
+      }
+      setForm(null);
+      await ctx.reload();
+    } catch (err) {
+      const msg = (err as Error).message;
+      setError(
+        /duplicate|unique|23505/i.test(msg)
+          ? tr("Ya hay otro elemento con ese nombre en este nivel.")
+          : msg,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    if (!current) return;
+    if (
+      !confirm(
+        tr(
+          "¿Eliminar «{name}» con todo lo que cuelga de él? Se borran sus carpetas, materiales e instrucciones. Las preguntas y las correcciones se conservan en el nivel general.",
+          { name: current.name },
+        ),
+      )
+    )
+      return;
+    try {
+      await db.remove("ai_folders", { id: current.id });
+      ctx.open(current.parent_id);
+      await ctx.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  return (
+    <section className="card p-4" data-testid="ai-folders">
+      <nav
+        className="flex flex-wrap items-center gap-1 text-sm"
+        aria-label={tr("Dónde estás")}
+      >
+        <button
+          className={`rounded px-1.5 py-0.5 hover:bg-slate-100 ${current ? "text-brand-800" : "font-semibold text-ink"}`}
+          onClick={() => ctx.open(null)}
+        >
+          {org.name}
+        </button>
+        {ctx.chain.map((f, i) => (
+          <span key={f.id} className="flex items-center gap-1">
+            <span className="text-slate-400" aria-hidden>
+              ›
+            </span>
+            <button
+              className={`rounded px-1.5 py-0.5 hover:bg-slate-100 ${i === depth - 1 ? "font-semibold text-ink" : "text-brand-800"}`}
+              onClick={() => ctx.open(f.id)}
+            >
+              <span className="mr-1 text-xs font-normal text-slate-500">
+                {levelName(i + 1)}
+              </span>
+              {f.name}
+            </button>
+          </span>
+        ))}
+        {ctx.admin && current && !form && (
+          <span className="ml-auto flex gap-1">
+            <button
+              className="btn-ghost btn-sm"
+              onClick={() => setForm({ mode: "rename", name: current.name })}
+            >
+              {tr("Renombrar")}
+            </button>
+            <button
+              className="btn-ghost btn-sm text-red-700"
+              onClick={() => void remove()}
+            >
+              {tr("Eliminar")}
+            </button>
+          </span>
+        )}
+      </nav>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {children.map((f) => (
+          <button
+            key={f.id}
+            className="rounded-full border border-slate-300 bg-white px-3 py-1 text-sm hover:border-brand-600 hover:text-brand-800"
+            onClick={() => ctx.open(f.id)}
+          >
+            {f.name}{" "}
+            <span className="text-xs text-slate-500">{count(f.id)}</span>
+          </button>
+        ))}
+        {ctx.admin && canNest && !form && (
+          <button
+            className="rounded-full border border-dashed border-slate-400 px-3 py-1 text-sm text-slate-700 hover:border-brand-600 hover:text-brand-800"
+            onClick={() => setForm({ mode: "new", name: "" })}
+          >
+            + {newLabel}
+          </button>
+        )}
+        {!children.length && !form && (
+          <span className="text-xs text-slate-500">
+            {!canNest
+              ? tr("Este es el último nivel.")
+              : ctx.admin
+                ? current
+                  ? tr(
+                      "Puedes dividir este nivel en partes, cada una con sus materiales e instrucciones.",
+                    )
+                  : tr(
+                      "Crea un curso para empezar a organizar: dentro irán los temas y las carpetas.",
+                    )
+                : tr("Los administradores pueden crear cursos, temas y carpetas.")}
+          </span>
+        )}
+      </div>
+      {form && (
+        <form
+          onSubmit={submit}
+          className="mt-3 flex flex-wrap items-center gap-2"
+          data-testid="ai-folder-form"
+        >
+          <input
+            className="input w-64"
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            maxLength={80}
+            required
+            autoFocus
+            aria-label={tr("Nombre")}
+            placeholder={form.mode === "new" ? newLabel : tr("Nombre")}
+          />
+          <button className="btn-primary btn-sm" disabled={busy}>
+            {form.mode === "new" ? tr("Crear") : tr("Guardar")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setForm(null)}
+          >
+            {tr("Cancelar")}
+          </button>
+        </form>
+      )}
+      <div className="mt-2">
+        <ErrorBox error={error} />
+      </div>
+    </section>
+  );
+}
+
 const TUTORIAL_KEY = "korrige-ai-tutorial";
 
 export default function AiPage() {
-  const { db, org, user, aiOrgs } = useSession();
+  const { db, org, user, role, aiOrgs } = useSession();
   const [params, setParams] = useSearchParams();
   const tab =
     (["materiales", "generar", "corregir", "resultados"] as Tab[]).find(
       (t) => t === params.get("tab"),
     ) ?? "materiales";
-  const setTab = (t: Tab) => setParams({ tab: t }, { replace: true });
+  const wanted = params.get("carpeta");
+  const go = useCallback(
+    (t: Tab, carpeta: string | null) =>
+      setParams(carpeta ? { tab: t, carpeta } : { tab: t }, { replace: true }),
+    [setParams],
+  );
+  const setTab = (t: Tab) => go(t, wanted);
   const [data, setData] = useState<{
     materials: AiMaterial[];
     items: AiItem[];
     gradings: AiGrading[];
+    folders: AiFolder[];
+    orgInstructions: string;
   } | null>(null);
   const [quota, setQuota] = useState<AiQuota | null>(null);
   const [error, setError] = useState("");
@@ -1337,11 +1762,12 @@ export default function AiPage() {
 
   const reload = useCallback(async () => {
     try {
-      const [materials, items, gradings, q] = await Promise.all([
+      const [materials, items, gradings, folders, settings, q] =
+        await Promise.all([
         db.select<AiMaterial>(
           "ai_materials",
           { org_id: org.id },
-          { order: "created_at", asc: false },
+          { order: "created_at", asc: false, columns: MATERIAL_COLUMNS },
         ),
         db.select<AiItem>(
           "ai_items",
@@ -1353,9 +1779,17 @@ export default function AiPage() {
           { org_id: org.id },
           { order: "created_at", asc: false, limit: 500 },
         ),
+        db.select<AiFolder>("ai_folders", { org_id: org.id }, { order: "name" }),
+        db.select<{ instructions: string }>("ai_settings", { org_id: org.id }),
         db.rpc<AiQuota | null>("ai_quota", { p_org: org.id }).catch(() => null),
       ]);
-      setData({ materials, items, gradings });
+      setData({
+        materials,
+        items,
+        gradings,
+        folders,
+        orgInstructions: settings[0]?.instructions ?? "",
+      });
       setQuota(q);
       setError("");
     } catch (e) {
@@ -1366,22 +1800,32 @@ export default function AiPage() {
     if (enabled) void reload();
   }, [enabled, reload]);
 
-  const ctx = useMemo<Ctx | null>(
-    () =>
-      data && {
-        ...data,
-        reload,
-        call: async <T,>(body: Record<string, unknown>) => {
-          const res = await db.invoke<T & { ok: boolean; error?: string }>(
-            "ai",
-            { ...body, org_id: org.id },
-          );
-          if (!res?.ok) throw new Error(res?.error ?? "ai_failed");
-          return res;
-        },
+  const ctx = useMemo<Ctx | null>(() => {
+    if (!data) return null;
+    const chain = folderChain(data.folders, wanted);
+    const folderId = chain.length ? chain[chain.length - 1].id : null;
+    const sub = folderSubtree(data.folders, folderId);
+    const inScope = (f: string | null) => !folderId || (!!f && sub.has(f));
+    return {
+      ...data,
+      items: data.items.filter((i) => inScope(i.folder_id)),
+      gradings: data.gradings.filter((g) => inScope(g.folder_id)),
+      folderId,
+      chain,
+      admin: role === "admin",
+      open: (id) => go(tab, id),
+      reload,
+      call: async <T,>(body: Record<string, unknown>) => {
+        const res = await db.invoke<T & { ok: boolean; error?: string }>("ai", {
+          ...body,
+          org_id: org.id,
+          folder_id: folderId,
+        });
+        if (!res?.ok) throw new Error(res?.error ?? "ai_failed");
+        return res;
       },
-    [data, reload, db, org.id],
-  );
+    };
+  }, [data, reload, db, org.id, wanted, role, go, tab]);
 
   if (!enabled) return <Navigate to="/app" replace />;
   const closeTutorial = () => {
@@ -1428,6 +1872,11 @@ export default function AiPage() {
           </button>
         </div>
       </div>
+      {ctx && (
+        <div className="mt-4">
+          <FolderBar ctx={ctx} />
+        </div>
+      )}
       <div
         className="mt-4 flex flex-wrap gap-1 border-b border-slate-200"
         role="tablist"
@@ -1454,13 +1903,21 @@ export default function AiPage() {
         {!ctx ? (
           !error && <Spinner />
         ) : tab === "materiales" ? (
-          <Materials ctx={ctx} />
+          <Materials key={ctx.folderId} ctx={ctx} />
         ) : tab === "generar" ? (
-          <Generate ctx={ctx} goMaterials={() => setTab("materiales")} />
+          <Generate
+            key={ctx.folderId}
+            ctx={ctx}
+            goMaterials={() => setTab("materiales")}
+          />
         ) : tab === "corregir" ? (
-          <Grade ctx={ctx} />
+          <Grade key={ctx.folderId} ctx={ctx} />
         ) : (
-          <Results ctx={ctx} goGrade={() => setTab("corregir")} />
+          <Results
+            key={ctx.folderId}
+            ctx={ctx}
+            goGrade={() => setTab("corregir")}
+          />
         )}
       </div>
       {tutorial && <AiTutorial onClose={closeTutorial} />}
