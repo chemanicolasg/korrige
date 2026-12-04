@@ -13,6 +13,7 @@ const OrgPage = lazy(() => import('./OrgPage'));
 const AccountPage = lazy(() => import('./AccountPage'));
 const PlanPage = lazy(() => import('./PlanPage'));
 const CheckAnswers = lazy(() => import('./CheckAnswers'));
+const AiPage = lazy(() => import('./ai/AiPage'));
 const Demo = lazy(() => import('./Demo'));
 const DevOmr = lazy(() => import('./DevOmr'));
 
@@ -36,6 +37,7 @@ function Private() {
           <Route index element={<ExamList />} />
           <Route path="examenes/nuevo" element={<ExamNew />} />
           <Route path="examenes/:id/*" element={<ExamPage />} />
+          <Route path="ia" element={<AiPage />} />
           <Route path="organizacion" element={<OrgPage />} />
           <Route path="plan" element={<PlanPage />} />
           <Route path="cuenta" element={<AccountPage />} />

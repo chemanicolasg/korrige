@@ -1,0 +1,1469 @@
+import {
+  ChangeEvent,
+  FormEvent,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { Navigate, useSearchParams } from "react-router-dom";
+import {
+  Empty,
+  ErrorBox,
+  Field,
+  Modal,
+  Notice,
+  Spinner,
+  fmtDate,
+  fmtNum,
+} from "../../components/ui";
+import { tr, trn } from "../../i18n/app";
+import {
+  AiGrading,
+  AiItem,
+  AiMaterial,
+  AiQuota,
+  CaseItem,
+  CheckedQuestion,
+  Level,
+  MAX_MATERIAL_CHARS,
+  aiErrorMessage,
+  aiStats,
+  errorLabel,
+  extractText,
+  itemsAsText,
+  level,
+} from "../../lib/ai";
+import { useSession } from "../AuthContext";
+
+type Tab = "materiales" | "generar" | "corregir" | "resultados";
+const LETTERS = "ABCDE";
+const TONE: Record<
+  Level,
+  {
+    bar: string;
+    tag: string;
+    border: string;
+    label: () => string;
+    icon: string;
+  }
+> = {
+  good: {
+    bar: "bg-emerald-600",
+    tag: "bg-emerald-100 text-emerald-800",
+    border: "border-t-emerald-600",
+    label: () => tr("Bien"),
+    icon: "▲",
+  },
+  warn: {
+    bar: "bg-amber-600",
+    tag: "bg-amber-100 text-amber-900",
+    border: "border-t-amber-600",
+    label: () => tr("Atención"),
+    icon: "●",
+  },
+  crit: {
+    bar: "bg-red-600",
+    tag: "bg-red-100 text-red-800",
+    border: "border-t-red-600",
+    label: () => tr("Reforzar"),
+    icon: "▼",
+  },
+};
+
+function Tag({ lv, children }: { lv: Level; children?: ReactNode }) {
+  const t = TONE[lv];
+  return (
+    <span className={`badge whitespace-nowrap ${t.tag}`}>
+      {t.icon} {children ?? t.label()}
+    </span>
+  );
+}
+
+interface Ctx {
+  materials: AiMaterial[];
+  items: AiItem[];
+  gradings: AiGrading[];
+  reload: () => Promise<void>;
+  call: <T>(body: Record<string, unknown>) => Promise<T>;
+}
+
+// ---------------------------------------------------------------------------
+// Tutorial
+// ---------------------------------------------------------------------------
+
+const STEPS = (): { title: string; text: string; tip: string }[] => [
+  {
+    title: tr("Sube un tema del temario"),
+    text: tr(
+      "En «Materiales», sube el tema o la normativa en PDF o Word, o pega el texto. Todo lo que se genere saldrá de ese texto, no de la memoria del modelo.",
+    ),
+    tip: tr(
+      "Mejor un tema por documento que el temario entero: las preguntas salen más precisas.",
+    ),
+  },
+  {
+    title: tr("Añade ejemplos de vuestro estilo (opcional)"),
+    text: tr(
+      "Sube unas cuantas preguntas tipo test y un caso práctico de los que ya usáis. Korrige imitará su redacción, su longitud y su nivel.",
+    ),
+    tip: tr("Con cinco o diez preguntas de ejemplo es suficiente."),
+  },
+  {
+    title: tr("Genera preguntas y casos prácticos"),
+    text: tr(
+      "En «Generar», elige el tema, cuántas preguntas quieres y la dificultad. Cada pregunta trae la respuesta correcta, el artículo en que se basa y la cita literal del temario.",
+    ),
+    tip: tr(
+      "Revísalas siempre antes de dárselas a los alumnos: es un borrador que ahorra trabajo, no un sustituto del preparador.",
+    ),
+  },
+  {
+    title: tr("Corrige casos prácticos"),
+    text: tr(
+      "En «Corregir», elige el caso, pega o sube la respuesta del alumno y recibirás la nota, la puntuación por criterio y una valoración razonada.",
+    ),
+    tip: tr(
+      "Usa un alias en lugar del nombre del alumno (por ejemplo, «Alumno 07»).",
+    ),
+  },
+  {
+    title: tr("Mira qué falla cada alumno y el grupo"),
+    text: tr(
+      "«Resultados» reúne las correcciones: nota media por tema, tipos de error más frecuentes y alumnos que necesitan refuerzo.",
+    ),
+    tip: tr("Cuantas más correcciones haya, más fiable es la clasificación."),
+  },
+];
+
+function AiTutorial({ onClose }: { onClose: () => void }) {
+  const steps = useMemo(STEPS, []);
+  const [i, setI] = useState(0);
+  const s = steps[i];
+  const last = i === steps.length - 1;
+  return (
+    <Modal title={tr("Cómo funciona el asistente de IA")} onClose={onClose}>
+      <div data-testid="ai-tutorial">
+        <p className="label-mono text-brand-700">
+          {tr("Paso {n} de {total}", { n: i + 1, total: steps.length })}
+        </p>
+        <h3 className="display mt-2 text-2xl text-ink">{s.title}</h3>
+        <p className="mt-3 text-[15px] leading-relaxed text-slate-700">
+          {s.text}
+        </p>
+        <p className="mt-3 border-l-[3px] border-brand-700 bg-brand-50 px-4 py-2.5 text-sm text-slate-700">
+          {s.tip}
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <button
+            className="text-sm text-slate-500 underline-offset-4 hover:underline"
+            onClick={onClose}
+          >
+            {tr("Saltar tutorial")}
+          </button>
+          <div className="flex gap-2">
+            {i > 0 && (
+              <button className="btn" onClick={() => setI(i - 1)}>
+                {tr("Anterior")}
+              </button>
+            )}
+            <button
+              className="btn-primary"
+              autoFocus
+              onClick={() => (last ? onClose() : setI(i + 1))}
+            >
+              {last ? tr("Empezar") : tr("Siguiente")}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Materiales
+// ---------------------------------------------------------------------------
+
+function MaterialForm({
+  kind,
+  onSaved,
+}: {
+  kind: AiMaterial["kind"];
+  onSaved: () => Promise<void>;
+}) {
+  const { db, org } = useSession();
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const tooLong = content.length > MAX_MATERIAL_CHARS;
+
+  async function onFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      setContent(await extractText(file));
+      if (!title.trim())
+        setTitle(file.name.replace(/\.[^.]+$/, "").slice(0, 200));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (tooLong) return;
+    setBusy(true);
+    setError("");
+    try {
+      await db.insert("ai_materials", {
+        org_id: org.id,
+        kind,
+        title: title.trim(),
+        content: content.trim(),
+      });
+      setTitle("");
+      setContent("");
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="btn cursor-pointer">
+          {busy ? tr("Leyendo…") : tr("Subir PDF o Word")}
+          <input
+            type="file"
+            className="sr-only"
+            accept=".pdf,.docx,.txt,.md,application/pdf,text/plain"
+            onChange={onFile}
+            disabled={busy}
+          />
+        </label>
+        <span className="text-xs text-slate-500">
+          {tr("o pega el texto abajo")}
+        </span>
+      </div>
+      <Field label={tr("Título")}>
+        <input
+          className="input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={200}
+          required
+          placeholder={
+            kind === "temario"
+              ? tr("Tema 4. Procedimiento administrativo")
+              : tr("Preguntas tipo test de ejemplo")
+          }
+        />
+      </Field>
+      <Field
+        label={tr("Texto")}
+        hint={
+          content
+            ? tr("{n} caracteres (máximo {max})", {
+                n: content.length.toLocaleString(),
+                max: MAX_MATERIAL_CHARS.toLocaleString(),
+              })
+            : undefined
+        }
+      >
+        <textarea
+          className="input min-h-[9rem] font-mono text-xs"
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          required
+          minLength={kind === "temario" ? 300 : 40}
+        />
+      </Field>
+      {tooLong && (
+        <Notice tone="warn">
+          {tr(
+            "El texto es demasiado largo. Divídelo por temas y sube cada tema por separado: así las preguntas salen más precisas.",
+          )}
+        </Notice>
+      )}
+      <ErrorBox error={error} />
+      <button className="btn-primary" disabled={busy || tooLong}>
+        {tr("Guardar")}
+      </button>
+    </form>
+  );
+}
+
+function Materials({ ctx }: { ctx: Ctx }) {
+  const { db } = useSession();
+  const [open, setOpen] = useState<AiMaterial | null>(null);
+  const [error, setError] = useState("");
+  async function remove(m: AiMaterial) {
+    if (
+      !confirm(
+        tr("¿Eliminar «{title}»? Las preguntas ya generadas se conservan.", {
+          title: m.title,
+        }),
+      )
+    )
+      return;
+    try {
+      await db.remove("ai_materials", { id: m.id });
+      await ctx.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  const block = (kind: AiMaterial["kind"], title: string, help: string) => {
+    const list = ctx.materials.filter((m) => m.kind === kind);
+    return (
+      <section className="card p-5" data-testid={`ai-materials-${kind}`}>
+        <h2 className="text-base font-semibold">{title}</h2>
+        <p className="mt-1 text-sm text-slate-600">{help}</p>
+        {list.length > 0 && (
+          <ul className="mt-4 divide-y divide-slate-200 border-y border-slate-200">
+            {list.map((m) => (
+              <li
+                key={m.id}
+                className="flex items-center justify-between gap-3 py-2 text-sm"
+              >
+                <button
+                  className="min-w-0 truncate text-left font-medium text-brand-800 hover:underline"
+                  onClick={() => setOpen(m)}
+                >
+                  {m.title}
+                </button>
+                <span className="flex shrink-0 items-center gap-3 text-xs text-slate-500">
+                  {tr("{n} caracteres", {
+                    n: m.content.length.toLocaleString(),
+                  })}
+                  <button
+                    className="btn-ghost btn-sm text-red-700"
+                    onClick={() => void remove(m)}
+                  >
+                    {tr("Eliminar")}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-4">
+          <MaterialForm kind={kind} onSaved={ctx.reload} />
+        </div>
+      </section>
+    );
+  };
+  return (
+    <div className="space-y-4">
+      <ErrorBox error={error} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        {block(
+          "temario",
+          tr("Temario o normativa"),
+          tr(
+            "El texto del que saldrán las preguntas y los casos. Un tema por documento.",
+          ),
+        )}
+        {block(
+          "estilo",
+          tr("Ejemplos de estilo (opcional)"),
+          tr(
+            "Preguntas y casos vuestros, para que lo generado se parezca a lo que ya usáis.",
+          ),
+        )}
+      </div>
+      {open && (
+        <Modal title={open.title} onClose={() => setOpen(null)} wide>
+          <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap text-xs text-slate-700">
+            {open.content}
+          </pre>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Generar
+// ---------------------------------------------------------------------------
+
+function QuestionCard({ n, q }: { n: number; q: CheckedQuestion }) {
+  return (
+    <div>
+      <p className="font-medium text-ink">
+        {n}. {q.enunciado}
+      </p>
+      <ol className="mt-2 space-y-1 text-sm">
+        {q.opciones.map((o, j) => (
+          <li
+            key={j}
+            className={`flex gap-2 rounded px-2 py-1 ${j === q.correcta ? "bg-emerald-50 font-medium text-emerald-900" : "text-slate-700"}`}
+          >
+            <span className="font-mono">{LETTERS[j]})</span>
+            <span>
+              {o}
+              {j === q.correcta && (
+                <span className="ml-2 text-xs font-semibold">
+                  ✓ {tr("Correcta")}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2 text-sm text-slate-700">
+        <b>{tr("Fundamento")}:</b> {q.fundamento}
+      </p>
+      {q.cita_literal && (
+        <blockquote className="mt-1 border-l-[3px] border-slate-300 pl-3 text-sm italic text-slate-600">
+          «{q.cita_literal}»
+        </blockquote>
+      )}
+      <p className="mt-1.5">
+        {q.cita_verificada ? (
+          <span className="badge bg-emerald-100 text-emerald-800">
+            ✓ {tr("Cita localizada en el temario")}
+          </span>
+        ) : (
+          <span className="badge bg-amber-100 text-amber-900">
+            ! {tr("Revisa la cita: no aparece literalmente en el temario")}
+          </span>
+        )}
+      </p>
+      {q.explicacion && (
+        <p className="mt-1.5 text-sm text-slate-600">{q.explicacion}</p>
+      )}
+    </div>
+  );
+}
+
+function CaseCard({ c }: { c: CaseItem }) {
+  return (
+    <div className="space-y-2 text-sm text-slate-700">
+      <p className="text-base font-semibold text-ink">{c.titulo}</p>
+      <p className="whitespace-pre-wrap">{c.enunciado}</p>
+      <ol className="list-decimal space-y-1 pl-5">
+        {c.preguntas.map((p, i) => (
+          <li key={i}>{p}</li>
+        ))}
+      </ol>
+      <details>
+        <summary className="cursor-pointer font-medium text-brand-800">
+          {tr("Solución de referencia y criterios de corrección")}
+        </summary>
+        <p className="mt-2 whitespace-pre-wrap">{c.solucion}</p>
+        <ul className="mt-2 list-disc pl-5">
+          {c.criterios.map((k, i) => (
+            <li key={i}>
+              {k.criterio}{" "}
+              <span className="text-slate-500">
+                ({tr("{n} puntos", { n: fmtNum(k.puntos, 1) })})
+              </span>
+            </li>
+          ))}
+        </ul>
+        {c.fundamentos.length > 0 && (
+          <p className="mt-2">
+            <b>{tr("Fundamento")}:</b> {c.fundamentos.join(" · ")}
+          </p>
+        )}
+      </details>
+    </div>
+  );
+}
+
+function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
+  const { db } = useSession();
+  const temarios = ctx.materials.filter((m) => m.kind === "temario");
+  const [materialId, setMaterialId] = useState("");
+  const [kind, setKind] = useState<"test" | "caso">("test");
+  const [count, setCount] = useState(10);
+  const [options, setOptions] = useState(4);
+  const [difficulty, setDifficulty] = useState("media");
+  const [instructions, setInstructions] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notes, setNotes] = useState<string[]>([]);
+  const [filter, setFilter] = useState<"todo" | "test" | "caso">("todo");
+  const [copied, setCopied] = useState(false);
+  const mid = materialId || temarios[0]?.id || "";
+  const max = kind === "test" ? 20 : 3;
+  const shown = ctx.items.filter((i) => filter === "todo" || i.kind === filter);
+
+  if (!temarios.length) {
+    return (
+      <Empty
+        title={tr("Primero sube un tema")}
+        action={
+          <button className="btn-primary" onClick={goMaterials}>
+            {tr("Ir a Materiales")}
+          </button>
+        }
+      >
+        {tr(
+          "Las preguntas y los casos se generan a partir del temario o la normativa que subas.",
+        )}
+      </Empty>
+    );
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotes([]);
+    try {
+      const res = await ctx.call<{
+        items: AiItem[];
+        dropped: number;
+        notes: string[];
+      }>({
+        action: "generate",
+        material_id: mid,
+        kind,
+        count: Math.min(count, max),
+        options,
+        difficulty,
+        instructions,
+      });
+      setNotes([
+        ...(res.notes ?? []),
+        ...(res.dropped
+          ? [
+              tr("Se han descartado {n} preguntas mal formadas.", {
+                n: res.dropped,
+              }),
+            ]
+          : []),
+      ]);
+      setFilter(kind);
+      await ctx.reload();
+    } catch (err) {
+      setError(aiErrorMessage((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(id: string) {
+    try {
+      await db.remove("ai_items", { id });
+      await ctx.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function download() {
+    const url = URL.createObjectURL(
+      new Blob([itemsAsText(shown)], { type: "text/plain;charset=utf-8" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "korrige-preguntas.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  return (
+    <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <form
+        onSubmit={submit}
+        className="card h-fit space-y-4 p-5"
+        data-testid="ai-generate-form"
+      >
+        <Field label={tr("Tema")}>
+          <select
+            className="input"
+            value={mid}
+            onChange={(e) => setMaterialId(e.target.value)}
+          >
+            {temarios.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={tr("Qué generar")}>
+          <select
+            className="input"
+            value={kind}
+            onChange={(e) => {
+              const k = e.target.value as "test" | "caso";
+              setKind(k);
+              setCount(k === "test" ? 10 : 1);
+            }}
+          >
+            <option value="test">{tr("Preguntas tipo test")}</option>
+            <option value="caso">{tr("Casos prácticos")}</option>
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={tr("Cantidad")} hint={tr("Máximo {n}", { n: max })}>
+            <input
+              type="number"
+              className="input"
+              min={1}
+              max={max}
+              value={count}
+              onChange={(e) => setCount(Number(e.target.value))}
+              required
+            />
+          </Field>
+          {kind === "test" && (
+            <Field label={tr("Opciones")}>
+              <select
+                className="input"
+                value={options}
+                onChange={(e) => setOptions(Number(e.target.value))}
+              >
+                {[3, 4, 5].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
+        <Field label={tr("Dificultad")}>
+          <select
+            className="input"
+            value={difficulty}
+            onChange={(e) => setDifficulty(e.target.value)}
+          >
+            <option value="facil">{tr("Fácil")}</option>
+            <option value="media">{tr("Media")}</option>
+            <option value="dificil">{tr("Difícil")}</option>
+          </select>
+        </Field>
+        <Field
+          label={tr("Indicaciones (opcional)")}
+          hint={tr(
+            "Por ejemplo: «céntrate en los plazos» o «solo el capítulo II».",
+          )}
+        >
+          <textarea
+            className="input min-h-[4.5rem]"
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            maxLength={1000}
+          />
+        </Field>
+        <button className="btn-primary w-full" disabled={busy}>
+          {busy ? tr("Generando… puede tardar un minuto") : tr("Generar")}
+        </button>
+        <ErrorBox error={error} />
+        {notes.length > 0 && (
+          <Notice tone="warn">
+            <ul className="list-disc pl-4">
+              {notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          </Notice>
+        )}
+      </form>
+      <section>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="mr-auto text-base font-semibold">
+            {tr("Banco de preguntas ({n})", { n: shown.length })}
+          </h2>
+          <select
+            className="input w-auto py-1.5"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as typeof filter)}
+            aria-label={tr("Filtrar")}
+          >
+            <option value="todo">{tr("Todo")}</option>
+            <option value="test">{tr("Preguntas tipo test")}</option>
+            <option value="caso">{tr("Casos prácticos")}</option>
+          </select>
+          <button
+            className="btn btn-sm"
+            disabled={!shown.length}
+            onClick={async () => {
+              await navigator.clipboard.writeText(itemsAsText(shown));
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            }}
+          >
+            {copied ? tr("Copiado") : tr("Copiar todo")}
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={!shown.length}
+            onClick={download}
+          >
+            {tr("Descargar (.txt)")}
+          </button>
+        </div>
+        {busy && (
+          <div className="mt-4">
+            <Spinner label={tr("Leyendo el temario y redactando…")} />
+          </div>
+        )}
+        {!shown.length && !busy && (
+          <p className="mt-6 text-sm text-slate-500">
+            {tr("Todavía no hay nada generado.")}
+          </p>
+        )}
+        <ul className="mt-3 space-y-3">
+          {shown.map((it, i) => (
+            <li key={it.id} className="card p-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="label-mono text-slate-500">
+                  {it.topic || tr("Sin tema")}
+                </span>
+                <button
+                  className="btn-ghost btn-sm text-red-700"
+                  onClick={() => void remove(it.id)}
+                >
+                  {tr("Eliminar")}
+                </button>
+              </div>
+              {it.kind === "test" ? (
+                <QuestionCard n={i + 1} q={it.payload as CheckedQuestion} />
+              ) : (
+                <CaseCard c={it.payload as CaseItem} />
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Corregir
+// ---------------------------------------------------------------------------
+
+function GradingView({ g }: { g: AiGrading }) {
+  const p = g.payload;
+  const lv = level(Number(g.score));
+  return (
+    <div className="space-y-4 text-sm text-slate-700" data-testid="ai-grading">
+      <div className="flex flex-wrap items-end gap-4">
+        <p className="display text-5xl text-ink">
+          {fmtNum(Number(g.score), 1)}{" "}
+          <span className="text-base text-slate-500">/ 10</span>
+        </p>
+        <Tag lv={lv} />
+        <p className="text-slate-500">
+          {[g.student_label, g.group_label, g.topic]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      </div>
+      <p className="text-[15px] leading-relaxed">{p.resumen}</p>
+      {p.criterios.length > 0 && (
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-slate-300 text-xs uppercase tracking-wide text-slate-500">
+              <th className="py-1.5 pr-3 font-medium">{tr("Criterio")}</th>
+              <th className="py-1.5 pr-3 font-medium">{tr("Puntos")}</th>
+              <th className="py-1.5 font-medium">{tr("Comentario")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.criterios.map((c, i) => (
+              <tr key={i} className="border-b border-slate-200 align-top">
+                <td className="py-2 pr-3 font-medium text-ink">{c.criterio}</td>
+                <td className="whitespace-nowrap py-2 pr-3 tabular-nums">
+                  {fmtNum(c.puntos, 1)} / {fmtNum(c.puntos_max, 1)}
+                </td>
+                <td className="py-2">{c.comentario}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {p.aciertos.length > 0 && (
+        <div>
+          <h4 className="font-semibold text-ink">{tr("Lo que está bien")}</h4>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {p.aciertos.map((a, i) => (
+              <li key={i}>{a}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {p.errores.length > 0 && (
+        <div>
+          <h4 className="font-semibold text-ink">{tr("Errores")}</h4>
+          <ul className="mt-1 space-y-2">
+            {p.errores.map((e, i) => (
+              <li key={i}>
+                <span className="badge bg-red-100 text-red-800">
+                  {errorLabel(e.tipo)}
+                </span>{" "}
+                {e.descripcion}
+                {e.fundamento && (
+                  <span className="text-slate-500"> ({e.fundamento})</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {p.recomendaciones.length > 0 && (
+        <div>
+          <h4 className="font-semibold text-ink">{tr("Qué repasar")}</h4>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {p.recomendaciones.map((a, i) => (
+              <li key={i}>{a}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Grade({ ctx }: { ctx: Ctx }) {
+  const { db } = useSession();
+  const cases = ctx.items.filter((i) => i.kind === "caso");
+  const [itemId, setItemId] = useState(cases[0]?.id ?? "");
+  const [caseText, setCaseText] = useState("");
+  const [rubric, setRubric] = useState("");
+  const [student, setStudent] = useState("");
+  const [group, setGroup] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState<AiGrading | null>(null);
+
+  async function onFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      setAnswer(await extractText(file));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const res = await ctx.call<{ grading: AiGrading }>({
+        action: "grade",
+        item_id: itemId || null,
+        case_text: itemId ? "" : caseText,
+        rubric: itemId ? "" : rubric,
+        answer,
+        student_label: student,
+        group_label: group,
+      });
+      setOpen(res.grading);
+      setAnswer("");
+      setStudent("");
+      await ctx.reload();
+    } catch (err) {
+      setError(aiErrorMessage((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(id: string) {
+    if (!confirm(tr("¿Eliminar esta corrección?"))) return;
+    try {
+      await db.remove("ai_gradings", { id });
+      await ctx.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <div className="grid gap-4 lg:grid-cols-[26rem_minmax(0,1fr)]">
+      <form
+        onSubmit={submit}
+        className="card h-fit space-y-4 p-5"
+        data-testid="ai-grade-form"
+      >
+        <Field label={tr("Caso práctico")}>
+          <select
+            className="input"
+            value={itemId}
+            onChange={(e) => setItemId(e.target.value)}
+          >
+            {cases.map((c) => (
+              <option key={c.id} value={c.id}>
+                {(c.payload as CaseItem).titulo}
+              </option>
+            ))}
+            <option value="">{tr("Otro caso (pegar el enunciado)")}</option>
+          </select>
+        </Field>
+        {!itemId && (
+          <>
+            <Field
+              label={tr("Enunciado del caso")}
+              hint={tr("Si tienes la solución de referencia, pégala también.")}
+            >
+              <textarea
+                className="input min-h-[7rem]"
+                value={caseText}
+                onChange={(e) => setCaseText(e.target.value)}
+                required
+                minLength={40}
+                maxLength={20000}
+              />
+            </Field>
+            <Field
+              label={tr("Criterios de corrección (opcional)")}
+              hint={tr("Si lo dejas vacío, se deducen del caso.")}
+            >
+              <textarea
+                className="input min-h-[4.5rem]"
+                value={rubric}
+                onChange={(e) => setRubric(e.target.value)}
+                maxLength={6000}
+              />
+            </Field>
+          </>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={tr("Alumno (alias)")}>
+            <input
+              className="input"
+              value={student}
+              onChange={(e) => setStudent(e.target.value)}
+              maxLength={80}
+              placeholder={tr("Alumno 07")}
+            />
+          </Field>
+          <Field label={tr("Grupo (opcional)")}>
+            <input
+              className="input"
+              value={group}
+              onChange={(e) => setGroup(e.target.value)}
+              maxLength={80}
+            />
+          </Field>
+        </div>
+        <Field label={tr("Respuesta del alumno")}>
+          <textarea
+            className="input min-h-[12rem]"
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            required
+            minLength={20}
+            maxLength={60000}
+          />
+        </Field>
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="btn-primary" disabled={busy}>
+            {busy ? tr("Corrigiendo… puede tardar un minuto") : tr("Corregir")}
+          </button>
+          <label className="btn cursor-pointer">
+            {tr("Subir PDF o Word")}
+            <input
+              type="file"
+              className="sr-only"
+              accept=".pdf,.docx,.txt,application/pdf,text/plain"
+              onChange={onFile}
+              disabled={busy}
+            />
+          </label>
+        </div>
+        <p className="text-xs text-slate-500">
+          {tr(
+            "No pongas el nombre real del alumno ni datos que lo identifiquen: usa un alias. El texto se envía al modelo de IA para corregirlo.",
+          )}
+        </p>
+        <ErrorBox error={error} />
+      </form>
+      <section>
+        <h2 className="text-base font-semibold">
+          {tr("Correcciones ({n})", { n: ctx.gradings.length })}
+        </h2>
+        {!ctx.gradings.length && (
+          <p className="mt-6 text-sm text-slate-500">
+            {tr("Todavía no hay ninguna corrección.")}
+          </p>
+        )}
+        <ul className="mt-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white empty:hidden">
+          {ctx.gradings.map((g) => (
+            <li
+              key={g.id}
+              className="flex items-center gap-3 px-4 py-2.5 text-sm"
+            >
+              <Tag lv={level(Number(g.score))}>
+                {fmtNum(Number(g.score), 1)}
+              </Tag>
+              <button
+                className="min-w-0 flex-1 truncate text-left hover:underline"
+                onClick={() => setOpen(g)}
+              >
+                <span className="font-medium text-ink">
+                  {g.student_label || tr("Sin alias")}
+                </span>{" "}
+                <span className="text-slate-500">
+                  · {g.case_title || g.topic}
+                </span>
+              </button>
+              <span className="hidden text-xs text-slate-500 sm:inline">
+                {fmtDate(g.created_at)}
+              </span>
+              <button
+                className="btn-ghost btn-sm text-red-700"
+                onClick={() => void remove(g.id)}
+              >
+                {tr("Eliminar")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {open && (
+        <Modal
+          title={tr("Corrección: {title}", {
+            title: open.case_title || open.topic,
+          })}
+          onClose={() => setOpen(null)}
+          wide
+        >
+          <GradingView g={open} />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Resultados
+// ---------------------------------------------------------------------------
+
+function Kpi({
+  lv,
+  label,
+  value,
+  unit,
+  hint,
+}: {
+  lv: Level;
+  label: string;
+  value: ReactNode;
+  unit?: string;
+  hint: string;
+}) {
+  return (
+    <div className={`card min-w-0 border-t-4 px-4 py-3 ${TONE[lv].border}`}>
+      <div className="label-mono text-slate-500">{label}</div>
+      <div
+        className={`display mt-1 text-ink ${typeof value === "string" && value.length > 8 ? "line-clamp-2 text-xl leading-tight" : "truncate text-4xl"}`}
+      >
+        {value}{" "}
+        {unit && (
+          <span className="text-sm font-normal text-slate-500">{unit}</span>
+        )}
+      </div>
+      <div className="mt-1.5">
+        <Tag lv={lv} />
+      </div>
+      <div className="mt-1 text-xs text-slate-500">{hint}</div>
+    </div>
+  );
+}
+
+function Results({ ctx, goGrade }: { ctx: Ctx; goGrade: () => void }) {
+  const groups = useMemo(
+    () =>
+      [
+        ...new Set(
+          ctx.gradings.map((g) => g.group_label.trim()).filter(Boolean),
+        ),
+      ].sort(),
+    [ctx.gradings],
+  );
+  const [group, setGroup] = useState("");
+  const list = useMemo(
+    () =>
+      group
+        ? ctx.gradings.filter((g) => g.group_label.trim() === group)
+        : ctx.gradings,
+    [ctx.gradings, group],
+  );
+  const s = useMemo(() => aiStats(list), [list]);
+  if (!ctx.gradings.length) {
+    return (
+      <Empty
+        title={tr("Todavía no hay resultados")}
+        action={
+          <button className="btn-primary" onClick={goGrade}>
+            {tr("Ir a Corregir")}
+          </button>
+        }
+      >
+        {tr(
+          "Aquí verás la nota media por tema, los tipos de error más frecuentes y los alumnos que necesitan refuerzo. Se calcula a partir de las correcciones.",
+        )}
+      </Empty>
+    );
+  }
+  const worst = s.byTopic[0];
+  const topError = s.byError[0];
+  return (
+    <div className="space-y-4" data-testid="ai-results">
+      {groups.length > 0 && (
+        <label className="flex items-center gap-2 text-sm">
+          {tr("Grupo")}
+          <select
+            className="input w-auto py-1.5"
+            value={group}
+            onChange={(e) => setGroup(e.target.value)}
+          >
+            <option value="">{tr("Todos")}</option>
+            {groups.map((g) => (
+              <option key={g}>{g}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Kpi
+          lv={level(s.avg)}
+          label={tr("Nota media")}
+          value={fmtNum(s.avg, 1)}
+          unit="/ 10"
+          hint={tr("{n} correcciones", { n: s.n })}
+        />
+        <Kpi
+          lv={worst ? level(worst.avg) : "good"}
+          label={tr("Tema con peor nota")}
+          value={worst?.topic ?? "—"}
+          hint={
+            worst
+              ? tr("Media de {avg} en {n} correcciones", {
+                  avg: fmtNum(worst.avg, 1),
+                  n: worst.n,
+                })
+              : ""
+          }
+        />
+        <Kpi
+          lv={
+            s.students && s.below / s.students > 0.25
+              ? "crit"
+              : s.below
+                ? "warn"
+                : "good"
+          }
+          label={tr("Alumnos por debajo del 5")}
+          value={s.below}
+          unit={tr("de {n}", { n: s.students })}
+          hint={tr("Según la media de sus correcciones")}
+        />
+        <Kpi
+          lv={
+            topError && topError.pct >= 30 ? "crit" : topError ? "warn" : "good"
+          }
+          label={tr("Error más frecuente")}
+          value={topError ? `${Math.round(topError.pct)} %` : "—"}
+          hint={
+            topError ? errorLabel(topError.tipo) : tr("Sin errores registrados")
+          }
+        />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <section className="card min-w-0 p-5">
+          <h2 className="text-base font-semibold">
+            {tr("Nota media por tema")}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {tr("De peor a mejor. La línea discontinua marca el aprobado (5).")}
+          </p>
+          <ul className="mt-3 space-y-2">
+            {s.byTopic.map((t) => {
+              const lv = level(t.avg);
+              return (
+                <li
+                  key={t.topic}
+                  className="grid grid-cols-[minmax(0,7rem)_1fr_2.5rem] items-center gap-3 text-sm sm:grid-cols-[minmax(0,13rem)_1fr_3rem_6.5rem]"
+                  title={tr("{n} correcciones", { n: t.n })}
+                >
+                  <span className="truncate text-ink">{t.topic}</span>
+                  <span className="relative h-3 rounded-sm bg-slate-100">
+                    <span
+                      className={`block h-3 rounded-r ${TONE[lv].bar}`}
+                      style={{ width: `${t.avg * 10}%` }}
+                    />
+                    <span className="absolute -bottom-1 -top-1 left-1/2 border-l border-dashed border-slate-400" />
+                  </span>
+                  <span className="text-right font-semibold tabular-nums text-ink">
+                    {fmtNum(t.avg, 1)}
+                  </span>
+                  <span className="hidden sm:block">
+                    <Tag lv={lv} />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+        <section className="card min-w-0 p-5">
+          <h2 className="text-base font-semibold">{tr("Por qué fallan")}</h2>
+          <p className="text-xs text-slate-500">
+            {tr("Reparto de los {n} errores detectados por tipo.", {
+              n: s.totalErrors,
+            })}
+          </p>
+          {!s.byError.length && (
+            <p className="mt-3 text-sm text-slate-500">
+              {tr("Sin errores registrados")}
+            </p>
+          )}
+          <ul className="mt-3 space-y-2">
+            {s.byError.map((e) => (
+              <li
+                key={e.tipo}
+                className="grid grid-cols-[minmax(0,9rem)_1fr_3rem] items-center sm:grid-cols-[minmax(0,12rem)_1fr_3rem] gap-3 text-sm"
+              >
+                <span className="truncate text-ink">{errorLabel(e.tipo)}</span>
+                <span className="h-3 rounded-sm bg-slate-100">
+                  <span
+                    className="block h-3 rounded-r bg-brand-700"
+                    style={{
+                      width: `${(e.pct / (s.byError[0]?.pct || 1)) * 100}%`,
+                    }}
+                  />
+                </span>
+                <span className="text-right font-semibold tabular-nums text-ink">
+                  {Math.round(e.pct)} %
+                </span>
+              </li>
+            ))}
+          </ul>
+          {topError && worst && (
+            <p className="mt-4 border-l-[3px] border-amber-600 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              {trn(
+                "<b>Dónde está la fricción:</b> el error más repetido es «{error}» y el tema con peor nota es «{topic}».",
+                { error: errorLabel(topError.tipo), topic: worst.topic },
+              )}
+            </p>
+          )}
+        </section>
+      </div>
+      <section className="card min-w-0 p-5">
+        <h2 className="text-base font-semibold">
+          {tr("Alumnos que necesitan refuerzo")}
+        </h2>
+        <p className="text-xs text-slate-500">
+          {tr(
+            "Con media por debajo de 6,5, su tema más flojo y su error habitual.",
+          )}
+        </p>
+        {!s.weak.length ? (
+          <p className="mt-3 text-sm text-slate-500">
+            {tr("Ningún alumno por debajo de 6,5.")}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="mt-3 w-full min-w-[34rem] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-300 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="py-1.5 font-medium">{tr("Alumno")}</th>
+                  <th className="py-1.5 font-medium">{tr("Media")}</th>
+                  <th className="py-1.5 font-medium">{tr("Correcciones")}</th>
+                  <th className="py-1.5 font-medium">{tr("Tema más flojo")}</th>
+                  <th className="py-1.5 font-medium">{tr("Error habitual")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.weak.map((w) => (
+                  <tr key={w.label} className="border-b border-slate-200">
+                    <td className="py-2 font-medium text-ink">{w.label}</td>
+                    <td className="py-2">
+                      <Tag lv={level(w.avg)}>{fmtNum(w.avg, 1)}</Tag>
+                    </td>
+                    <td className="py-2 tabular-nums">{w.n}</td>
+                    <td className="py-2 text-slate-600">{w.topic}</td>
+                    <td className="py-2 text-slate-600">
+                      {w.error ? errorLabel(w.error) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Página
+// ---------------------------------------------------------------------------
+
+const TUTORIAL_KEY = "korrige-ai-tutorial";
+
+export default function AiPage() {
+  const { db, org, user, aiOrgs } = useSession();
+  const [params, setParams] = useSearchParams();
+  const tab =
+    (["materiales", "generar", "corregir", "resultados"] as Tab[]).find(
+      (t) => t === params.get("tab"),
+    ) ?? "materiales";
+  const setTab = (t: Tab) => setParams({ tab: t }, { replace: true });
+  const [data, setData] = useState<{
+    materials: AiMaterial[];
+    items: AiItem[];
+    gradings: AiGrading[];
+  } | null>(null);
+  const [quota, setQuota] = useState<AiQuota | null>(null);
+  const [error, setError] = useState("");
+  const seenKey = `${TUTORIAL_KEY}-${user.id}`;
+  const [tutorial, setTutorial] = useState(() => {
+    try {
+      return !localStorage.getItem(seenKey);
+    } catch {
+      return false;
+    }
+  });
+  const enabled = aiOrgs.includes(org.id);
+
+  const reload = useCallback(async () => {
+    try {
+      const [materials, items, gradings, q] = await Promise.all([
+        db.select<AiMaterial>(
+          "ai_materials",
+          { org_id: org.id },
+          { order: "created_at", asc: false },
+        ),
+        db.select<AiItem>(
+          "ai_items",
+          { org_id: org.id },
+          { order: "created_at", asc: false, limit: 300 },
+        ),
+        db.select<AiGrading>(
+          "ai_gradings",
+          { org_id: org.id },
+          { order: "created_at", asc: false, limit: 500 },
+        ),
+        db.rpc<AiQuota | null>("ai_quota", { p_org: org.id }).catch(() => null),
+      ]);
+      setData({ materials, items, gradings });
+      setQuota(q);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [db, org.id]);
+  useEffect(() => {
+    if (enabled) void reload();
+  }, [enabled, reload]);
+
+  const ctx = useMemo<Ctx | null>(
+    () =>
+      data && {
+        ...data,
+        reload,
+        call: async <T,>(body: Record<string, unknown>) => {
+          const res = await db.invoke<T & { ok: boolean; error?: string }>(
+            "ai",
+            { ...body, org_id: org.id },
+          );
+          if (!res?.ok) throw new Error(res?.error ?? "ai_failed");
+          return res;
+        },
+      },
+    [data, reload, db, org.id],
+  );
+
+  if (!enabled) return <Navigate to="/app" replace />;
+  const closeTutorial = () => {
+    setTutorial(false);
+    try {
+      localStorage.setItem(seenKey, "1");
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
+  const tabs: [Tab, string][] = [
+    ["materiales", tr("1. Materiales")],
+    ["generar", tr("2. Generar")],
+    ["corregir", tr("3. Corregir")],
+    ["resultados", tr("4. Resultados")],
+  ];
+  return (
+    <div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">
+            {tr("Asistente de IA")}{" "}
+            <span className="badge ml-1 bg-brand-50 align-middle text-brand-800">
+              {tr("Versión de prueba")}
+            </span>
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            {tr(
+              "Genera preguntas y casos prácticos a partir de vuestro temario, corrige las respuestas y mira qué falla cada alumno.",
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 text-sm text-slate-500">
+          {quota && (
+            <span>
+              {tr("Usos de hoy: {used} de {limit}", {
+                used: quota.used,
+                limit: quota.limit,
+              })}
+            </span>
+          )}
+          <button className="btn btn-sm" onClick={() => setTutorial(true)}>
+            {tr("Ver el tutorial")}
+          </button>
+        </div>
+      </div>
+      <div
+        className="mt-4 flex flex-wrap gap-1 border-b border-slate-200"
+        role="tablist"
+      >
+        {tabs.map(([t, label]) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-brand-700 text-brand-800" : "border-transparent text-slate-600 hover:text-ink"}`}
+            onClick={() => setTab(t)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 space-y-4">
+        <Notice>
+          {tr(
+            "Lo que genera la IA es un borrador: revísalo antes de dárselo a los alumnos. Las citas marcadas en verde se han localizado literalmente en vuestro temario.",
+          )}
+        </Notice>
+        <ErrorBox error={error} onRetry={reload} />
+        {!ctx ? (
+          !error && <Spinner />
+        ) : tab === "materiales" ? (
+          <Materials ctx={ctx} />
+        ) : tab === "generar" ? (
+          <Generate ctx={ctx} goMaterials={() => setTab("materiales")} />
+        ) : tab === "corregir" ? (
+          <Grade ctx={ctx} />
+        ) : (
+          <Results ctx={ctx} goGrade={() => setTab("corregir")} />
+        )}
+      </div>
+      {tutorial && <AiTutorial onClose={closeTutorial} />}
+    </div>
+  );
+}

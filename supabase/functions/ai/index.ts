@@ -1,0 +1,363 @@
+// Edge Function «ai»: módulo de IA de Korrige (generar preguntas y casos, corregir casos).
+// Solo responde a miembros de una organización con el módulo activado (tabla ai_access).
+//
+// Secretos: ANTHROPIC_API_KEY (obligatorio). Opcionales: AI_MODEL, AI_EFFORT, ALLOWED_ORIGINS.
+// SUPABASE_URL, SUPABASE_ANON_KEY y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase.
+import Anthropic from "npm:@anthropic-ai/sdk@^1";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  CASE_SCHEMA,
+  CaseItem,
+  GRADE_SCHEMA,
+  Grading,
+  MAX_STYLE_CHARS,
+  SYSTEM_GENERATE,
+  SYSTEM_GRADE,
+  TEST_SCHEMA,
+  TestQuestion,
+  caseAsText,
+  checkQuestions,
+  generatePrompt,
+  gradePrompt,
+  normalizeGrading,
+  parseRequest,
+} from "../_shared/ai.ts";
+import { corsHeaders } from "../_shared/stripe.ts";
+
+const MODEL = Deno.env.get("AI_MODEL") ?? "claude-opus-5-5";
+const EFFORT = (Deno.env.get("AI_EFFORT") ?? "medium") as
+  | "low"
+  | "medium"
+  | "high";
+const ORIGINS = (
+  Deno.env.get("ALLOWED_ORIGINS") ?? "https://korrige.es,https://www.korrige.es"
+)
+  .split(",")
+  .map((s) => s.trim());
+const json = (req: Request, status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders(req, ORIGINS),
+      "content-type": "application/json; charset=utf-8",
+    },
+  });
+
+class AiError extends Error {
+  constructor(
+    public code: string,
+    public status = 502,
+  ) {
+    super(code);
+  }
+}
+
+/** Una llamada al modelo con salida JSON que cumple el esquema. Devuelve el objeto y el consumo. */
+async function ask<T>(
+  client: Anthropic,
+  system: string,
+  content: Anthropic.Beta.BetaContentBlockParam[],
+  schema: unknown,
+): Promise<{ data: T; model: string; input: number; output: number }> {
+  let msg: Anthropic.Beta.BetaMessage;
+  try {
+    // en streaming: las respuestas largas no chocan con el tiempo de espera de HTTP
+    msg = await client.beta.messages
+      .stream({
+        model: MODEL,
+        max_tokens: 32000,
+        // si el modelo declina por sus filtros de seguridad, la API reintenta con el modelo de reserva
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        system,
+        messages: [{ role: "user", content }],
+        output_config: {
+          effort: EFFORT,
+          format: {
+            type: "json_schema",
+            schema: schema as Record<string, unknown>,
+          },
+        },
+      })
+      .finalMessage();
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError)
+      throw new AiError("ai_not_configured", 503);
+    if (e instanceof Anthropic.RateLimitError)
+      throw new AiError("ai_busy", 503);
+    if (e instanceof Anthropic.BadRequestError) {
+      console.error("ai: petición rechazada", e.message);
+      throw new AiError("ai_bad_request", 502);
+    }
+    if (e instanceof Anthropic.APIError) {
+      console.error("ai: error de la API", e.status, e.message);
+      throw new AiError("ai_failed", 502);
+    }
+    throw e;
+  }
+  if (msg.stop_reason === "refusal") throw new AiError("ai_refused", 422);
+  if (msg.stop_reason === "max_tokens") throw new AiError("ai_too_long", 422);
+  const textBlock = msg.content.find(
+    (b): b is Anthropic.Beta.BetaTextBlock => b.type === "text",
+  );
+  if (!textBlock) throw new AiError("ai_empty", 502);
+  let data: T;
+  try {
+    data = JSON.parse(textBlock.text) as T;
+  } catch {
+    throw new AiError("ai_empty", 502);
+  }
+  const u = msg.usage;
+  return {
+    data,
+    model: msg.model,
+    input:
+      (u.input_tokens ?? 0) +
+      (u.cache_read_input_tokens ?? 0) +
+      (u.cache_creation_input_tokens ?? 0),
+    output: u.output_tokens ?? 0,
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS")
+    return new Response("ok", { headers: corsHeaders(req, ORIGINS) });
+  if (req.method !== "POST")
+    return json(req, 405, { ok: false, error: "method" });
+  const auth = req.headers.get("authorization");
+  if (!auth) return json(req, 401, { ok: false, error: "auth" });
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return json(req, 400, { ok: false, error: "json" });
+  }
+  const parsed = parseRequest(body);
+  if (!parsed.ok) return json(req, 400, { ok: false, error: parsed.error });
+  const r = parsed.req;
+
+  // todo se lee y se guarda con la sesión de quien llama: RLS decide qué puede ver
+  const db = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_ANON_KEY")!,
+    {
+      global: { headers: { Authorization: auth } },
+      auth: { persistSession: false },
+    },
+  );
+  const { data: userData } = await db.auth.getUser();
+  const userId = userData?.user?.id;
+  if (!userId) return json(req, 401, { ok: false, error: "auth" });
+  const { data: allowed } = await db.rpc("has_ai", { p_org: r.org_id });
+  if (!allowed) return json(req, 403, { ok: false, error: "forbidden" });
+
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) return json(req, 503, { ok: false, error: "ai_not_configured" });
+
+  // tope diario por organización; el uso se anota antes de llamar (los intentos fallidos también cuentan)
+  const admin = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    { auth: { persistSession: false } },
+  );
+  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const [{ data: access }, { count, error: countError }] = await Promise.all([
+    admin
+      .from("ai_access")
+      .select("daily_limit")
+      .eq("org_id", r.org_id)
+      .maybeSingle(),
+    admin
+      .from("ai_usage")
+      .select("id", { count: "exact", head: true })
+      .eq("org_id", r.org_id)
+      .gte("created_at", dayAgo),
+  ]);
+  if (countError || !access)
+    return json(req, 503, { ok: false, error: "ai_failed" });
+  if ((count ?? 0) >= access.daily_limit)
+    return json(req, 429, { ok: false, error: "ai_quota" });
+  const { data: usage, error: usageError } = await admin
+    .from("ai_usage")
+    .insert({
+      org_id: r.org_id,
+      user_id: userId,
+      action: r.action === "generate" ? `generate_${r.kind}` : "grade",
+    })
+    .select("id")
+    .single();
+  if (usageError) return json(req, 503, { ok: false, error: "ai_failed" });
+  const settle = (model: string, input: number, output: number) =>
+    admin
+      .from("ai_usage")
+      .update({ ok: true, model, input_tokens: input, output_tokens: output })
+      .eq("id", usage.id);
+
+  const client = new Anthropic({ apiKey: key });
+  try {
+    if (r.action === "generate") {
+      const { data: material } = await db
+        .from("ai_materials")
+        .select("id, org_id, kind, title, content")
+        .eq("id", r.material_id)
+        .maybeSingle();
+      if (
+        !material ||
+        material.org_id !== r.org_id ||
+        material.kind !== "temario"
+      )
+        return json(req, 404, { ok: false, error: "material_not_found" });
+      const { data: styles } = await db
+        .from("ai_materials")
+        .select("title, content")
+        .eq("org_id", r.org_id)
+        .eq("kind", "estilo")
+        .order("created_at", { ascending: false })
+        .limit(5);
+      let room = MAX_STYLE_CHARS;
+      const style = (styles ?? [])
+        .map((s) => {
+          const part = s.content.slice(0, room);
+          room -= part.length;
+          return part ? `### ${s.title}\n${part}` : "";
+        })
+        .filter(Boolean)
+        .join("\n\n");
+
+      const content: Anthropic.Beta.BetaContentBlockParam[] = [
+        // el temario va primero y con caché: varias generaciones seguidas sobre el mismo tema lo reutilizan
+        {
+          type: "text",
+          text: `<temario titulo="${material.title.replace(/"/g, "'")}">\n${material.content}\n</temario>`,
+          cache_control: { type: "ephemeral" },
+        },
+        ...(style
+          ? [
+              {
+                type: "text" as const,
+                text: `<ejemplos_de_estilo>\n${style}\n</ejemplos_de_estilo>`,
+              },
+            ]
+          : []),
+        { type: "text", text: generatePrompt(r) },
+      ];
+
+      if (r.kind === "test") {
+        const out = await ask<{ preguntas: TestQuestion[]; avisos: string[] }>(
+          client,
+          SYSTEM_GENERATE,
+          content,
+          TEST_SCHEMA,
+        );
+        const { questions, dropped } = checkQuestions(
+          out.data.preguntas ?? [],
+          material.content,
+          r.options,
+        );
+        await settle(out.model, out.input, out.output);
+        if (!questions.length)
+          return json(req, 422, { ok: false, error: "ai_empty" });
+        const { data: rows, error } = await db
+          .from("ai_items")
+          .insert(
+            questions.map((q) => ({
+              org_id: r.org_id,
+              material_id: material.id,
+              kind: "test",
+              topic: q.tema.slice(0, 200),
+              payload: q,
+            })),
+          )
+          .select("*");
+        if (error) return json(req, 500, { ok: false, error: "save_failed" });
+        return json(req, 200, {
+          ok: true,
+          items: rows,
+          dropped,
+          notes: out.data.avisos ?? [],
+        });
+      }
+      const out = await ask<{ casos: CaseItem[]; avisos: string[] }>(
+        client,
+        SYSTEM_GENERATE,
+        content,
+        CASE_SCHEMA,
+      );
+      const cases = (out.data.casos ?? []).filter(
+        (c) => c.enunciado?.trim() && c.preguntas?.length && c.solucion?.trim(),
+      );
+      await settle(out.model, out.input, out.output);
+      if (!cases.length)
+        return json(req, 422, { ok: false, error: "ai_empty" });
+      const { data: rows, error } = await db
+        .from("ai_items")
+        .insert(
+          cases.map((c) => ({
+            org_id: r.org_id,
+            material_id: material.id,
+            kind: "caso",
+            topic: c.tema.slice(0, 200),
+            payload: c,
+          })),
+        )
+        .select("*");
+      if (error) return json(req, 500, { ok: false, error: "save_failed" });
+      return json(req, 200, {
+        ok: true,
+        items: rows,
+        dropped: 0,
+        notes: out.data.avisos ?? [],
+      });
+    }
+
+    // corregir un caso práctico
+    let caseText = r.case_text;
+    let rubric = r.rubric;
+    let caseTitle = "";
+    let topic = "";
+    if (r.item_id) {
+      const { data: item } = await db
+        .from("ai_items")
+        .select("id, org_id, kind, topic, payload")
+        .eq("id", r.item_id)
+        .maybeSingle();
+      if (!item || item.org_id !== r.org_id || item.kind !== "caso")
+        return json(req, 404, { ok: false, error: "item_not_found" });
+      const c = item.payload as CaseItem;
+      ({ caseText, rubric } = caseAsText(c));
+      caseTitle = c.titulo;
+      topic = item.topic;
+    }
+    const out = await ask<Grading>(
+      client,
+      SYSTEM_GRADE,
+      [{ type: "text", text: gradePrompt(caseText, rubric, r.answer) }],
+      GRADE_SCHEMA,
+    );
+    const g = normalizeGrading(out.data);
+    await settle(out.model, out.input, out.output);
+    const { data: row, error } = await db
+      .from("ai_gradings")
+      .insert({
+        org_id: r.org_id,
+        item_id: r.item_id,
+        student_label: r.student_label,
+        group_label: r.group_label,
+        topic: (topic || g.tema || "").slice(0, 200),
+        case_title: (caseTitle || caseText.split("\n")[0]).slice(0, 200),
+        answer: r.answer,
+        score: g.nota,
+        payload: g,
+      })
+      .select("*")
+      .single();
+    if (error) return json(req, 500, { ok: false, error: "save_failed" });
+    return json(req, 200, { ok: true, grading: row });
+  } catch (e) {
+    if (e instanceof AiError)
+      return json(req, e.status, { ok: false, error: e.code });
+    console.error("ai: error inesperado", (e as Error).message);
+    return json(req, 500, { ok: false, error: "ai_failed" });
+  }
+});

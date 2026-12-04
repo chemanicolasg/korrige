@@ -41,3 +41,7 @@ verify_jwt = false
 # Correo de bienvenida (una vez por cuenta, tras confirmar el email)
 [functions.welcome]
 verify_jwt = true
+
+# Módulo de IA: exige sesión y comprueba dentro que la organización lo tiene activado.
+[functions.ai]
+verify_jwt = true

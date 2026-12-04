@@ -52,7 +52,7 @@ function Onboarding() {
 }
 
 export default function AppShell() {
-  const { db, user, profile, orgs, org, setOrgId, canCreateExam, markOnboarded } = useAuth();
+  const { db, user, profile, orgs, org, setOrgId, canCreateExam, markOnboarded, aiOrgs } = useAuth();
   const [showTutorial, setShowTutorial] = useState(false);
   const loc = useLocation();
   if (!user) {
@@ -98,10 +98,15 @@ export default function AppShell() {
             <Logo />
           </Link>
           {org && (
-            <nav className="flex items-center gap-1" aria-label={tr('Principal')}>
+            <nav className="flex flex-wrap items-center gap-1" aria-label={tr('Principal')}>
               <NavLink to="/app" end className={nav}>
                 {tr('Exámenes')}
               </NavLink>
+              {aiOrgs.includes(org.id) && (
+                <NavLink to="/app/ia" className={nav}>
+                  {tr('Asistente de IA')}
+                </NavLink>
+              )}
               <NavLink to="/app/organizacion" className={nav}>
                 {tr('Organización')}
               </NavLink>

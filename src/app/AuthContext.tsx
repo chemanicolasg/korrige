@@ -14,6 +14,8 @@ interface AuthState {
   role: OrgRole | null;
   /** Plan del usuario; null mientras carga o si no se pudo leer. */
   plan: PlanInfo | null;
+  /** Organizaciones con el módulo de IA activado. */
+  aiOrgs: string[];
   /** La organización activa tiene Academy: exámenes sin límite. */
   unlimited: boolean;
   /** Puede crear otro examen con su plan actual. */
@@ -37,6 +39,7 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
+  const [aiOrgs, setAiOrgs] = useState<string[]>([]);
   const [orgId, setOrgIdState] = useState<string | null>(() => localStorage.getItem(ORG_KEY));
   const [error, setError] = useState('');
 
@@ -59,6 +62,7 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
       setOrgs([]);
       setMemberships([]);
       setPlan(null);
+      setAiOrgs([]);
       setLoadedFor(null);
       setReady(true);
       return;
@@ -74,6 +78,8 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
       setMemberships(ms);
       setOrgs(os);
       setPlan(await db.rpc<PlanInfo>('my_plan').catch(() => null));
+      // módulo de IA: solo existe con servidor y para las organizaciones que lo tienen activado
+      setAiOrgs(db.kind === 'supabase' && ms.length ? (await db.select<{ org_id: string }>('ai_access', { org_id: ms.map((m) => m.org_id) }).catch(() => [])).map((a) => a.org_id) : []);
       setError('');
     } catch (e) {
       setError((e as Error).message);
@@ -93,6 +99,7 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
     const unlimited = !!org && !!plan?.academy_orgs.includes(org.id);
     return {
       plan,
+      aiOrgs,
       unlimited,
       // si no se conoce el plan no se bloquea aquí: decide la base de datos
       canCreateExam: unlimited || !plan || plan.used < plan.limit,
@@ -115,7 +122,7 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
         void db.update('profiles', { id: user.id }, { onboarded_at }).catch(() => undefined);
       },
     };
-  }, [db, user, profile, orgs, memberships, orgId, load, plan]);
+  }, [db, user, profile, orgs, memberships, orgId, load, plan, aiOrgs]);
 
   if (error && !value?.user) return <div className="p-8 text-sm text-red-700">{tr('No se pudo conectar: {error}', { error })}</div>;
   // tras iniciar sesión se espera a tener sus datos: evita mostrar un instante la pantalla «sin organización»

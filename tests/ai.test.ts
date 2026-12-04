@@ -1,0 +1,315 @@
+/** Módulo de IA: validación de peticiones, comprobación de citas y estadísticas de las correcciones. */
+import { describe, expect, it } from "vitest";
+import {
+  GRADE_SCHEMA,
+  TEST_SCHEMA,
+  caseAsText,
+  checkQuestions,
+  generatePrompt,
+  normalizeGrading,
+  parseRequest,
+} from "../supabase/functions/_shared/ai";
+import {
+  AiGrading,
+  aiStats,
+  docxXmlToText,
+  itemsAsText,
+  level,
+} from "../src/lib/ai";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const MAT = "22222222-2222-4222-8222-222222222222";
+
+describe("petición a la función ai", () => {
+  it("acepta una generación válida y normaliza los valores", () => {
+    const r = parseRequest({
+      action: "generate",
+      org_id: ORG,
+      material_id: MAT,
+      kind: "test",
+      count: "10",
+      difficulty: "rara",
+      instructions: "  plazos  ",
+    });
+    expect(r).toEqual({
+      ok: true,
+      req: {
+        action: "generate",
+        org_id: ORG,
+        material_id: MAT,
+        kind: "test",
+        count: 10,
+        options: 4,
+        difficulty: "media",
+        instructions: "plazos",
+      },
+    });
+  });
+  it.each([
+    [
+      {
+        action: "generate",
+        org_id: "x",
+        material_id: MAT,
+        kind: "test",
+        count: 5,
+      },
+      "org_id",
+    ],
+    [
+      {
+        action: "generate",
+        org_id: ORG,
+        material_id: MAT,
+        kind: "test",
+        count: 21,
+      },
+      "count",
+    ],
+    [
+      {
+        action: "generate",
+        org_id: ORG,
+        material_id: MAT,
+        kind: "caso",
+        count: 4,
+      },
+      "count",
+    ],
+    [
+      {
+        action: "generate",
+        org_id: ORG,
+        material_id: MAT,
+        kind: "test",
+        count: 5,
+        options: 6,
+      },
+      "options",
+    ],
+    [
+      {
+        action: "grade",
+        org_id: ORG,
+        answer: "una respuesta suficientemente larga",
+      },
+      "case_text",
+    ],
+    [{ action: "grade", org_id: ORG, item_id: MAT, answer: "corta" }, "answer"],
+    [{ action: "otra", org_id: ORG }, "action"],
+    [null, "json"],
+  ])("rechaza %j", (body, error) => {
+    expect(parseRequest(body)).toEqual({ ok: false, error });
+  });
+  it("recorta los textos largos", () => {
+    const r = parseRequest({
+      action: "grade",
+      org_id: ORG,
+      item_id: MAT,
+      answer: "a".repeat(70_000),
+      student_label: "x".repeat(200),
+    });
+    expect(
+      r.ok &&
+        r.req.action === "grade" && [
+          r.req.answer.length,
+          r.req.student_label.length,
+        ],
+    ).toEqual([60_000, 80]);
+  });
+});
+
+describe("esquemas y prompts", () => {
+  const walk = (s: unknown): void => {
+    if (!s || typeof s !== "object") return;
+    const o = s as Record<string, unknown>;
+    if (o.type === "object") {
+      expect(o.additionalProperties).toBe(false);
+      expect(o.required).toEqual(Object.keys(o.properties as object));
+    }
+    // las salidas estructuradas no admiten límites numéricos ni de longitud
+    for (const k of [
+      "minimum",
+      "maximum",
+      "minLength",
+      "maxLength",
+      "minItems",
+      "maxItems",
+    ])
+      expect(o).not.toHaveProperty(k);
+    Object.values(o).forEach(walk);
+  };
+  it("los esquemas cumplen las reglas de las salidas estructuradas", () => {
+    walk(TEST_SCHEMA);
+    walk(GRADE_SCHEMA);
+  });
+  it("el prompt recoge cantidad, opciones e indicaciones", () => {
+    const p = generatePrompt({
+      action: "generate",
+      org_id: ORG,
+      material_id: MAT,
+      kind: "test",
+      count: 7,
+      options: 3,
+      difficulty: "dificil",
+      instructions: "solo el capítulo II",
+    });
+    expect(p).toContain("7 preguntas");
+    expect(p).toContain("3 opciones");
+    expect(p).toContain("solo el capítulo II");
+  });
+  it("un caso generado se convierte en enunciado y criterios", () => {
+    const t = caseAsText({
+      titulo: "Licencia",
+      enunciado: "Hechos",
+      preguntas: ["¿Plazo?"],
+      solucion: "Un mes",
+      criterios: [{ criterio: "Plazo", puntos: 10 }],
+      fundamentos: [],
+      tema: "T4",
+    });
+    expect(t.caseText).toContain("1. ¿Plazo?");
+    expect(t.rubric).toBe("- Plazo (10 puntos)");
+  });
+});
+
+describe("comprobación de lo que devuelve el modelo", () => {
+  const material =
+    "Artículo 21. El plazo máximo para notificar\n la resolución expresa   será de tres meses.";
+  const q = (over: object) => ({
+    enunciado: "¿Plazo?",
+    opciones: ["1", "2", "3", "4"],
+    correcta: 2,
+    fundamento: "art. 21",
+    cita_literal:
+      "el plazo máximo para notificar la resolución expresa será de tres meses",
+    explicacion: "",
+    tema: "T4",
+    ...over,
+  });
+  it("verifica la cita aunque cambien espacios, saltos de línea y mayúsculas", () => {
+    expect(
+      checkQuestions([q({})], material, 4).questions[0].cita_verificada,
+    ).toBe(true);
+  });
+  it("marca la cita que no está en el temario y descarta las preguntas mal formadas", () => {
+    const r = checkQuestions(
+      [
+        q({ cita_literal: "el plazo será de seis meses en todo caso" }),
+        q({ correcta: 4 }),
+        q({ opciones: ["1", "2"] }),
+      ],
+      material,
+      4,
+    );
+    expect(r.questions.map((x) => x.cita_verificada)).toEqual([false]);
+    expect(r.dropped).toBe(2);
+  });
+  it("ajusta la nota y los puntos a sus límites", () => {
+    const g = normalizeGrading({
+      nota: 11.456,
+      resumen: "",
+      criterios: [{ criterio: "a", puntos_max: 4, puntos: 6, comentario: "" }],
+      aciertos: [],
+      errores: [
+        { tipo: "inventado" as never, descripcion: "", fundamento: "" },
+      ],
+      recomendaciones: [],
+      tema: "",
+    });
+    expect([g.nota, g.criterios[0].puntos, g.errores[0].tipo]).toEqual([
+      10,
+      4,
+      "otros",
+    ]);
+  });
+});
+
+describe("estadísticas de las correcciones", () => {
+  const g = (
+    student: string,
+    topic: string,
+    score: number,
+    tipos: string[],
+  ): AiGrading =>
+    ({
+      id: `${student}${topic}${score}`,
+      student_label: student,
+      group_label: "",
+      topic,
+      score,
+      payload: {
+        errores: tipos.map((tipo) => ({
+          tipo,
+          descripcion: "",
+          fundamento: "",
+        })),
+      },
+    }) as unknown as AiGrading;
+  const s = aiStats([
+    g("A", "T7", 3, ["plazos", "plazos"]),
+    g("A", "T4", 6, ["omision"]),
+    g("B", "T7", 5, ["plazos"]),
+    g("B", "T4", 9, []),
+    g("", "T4", 9, []),
+  ]);
+  it("media, temas de peor a mejor y reparto de errores", () => {
+    expect(s.n).toBe(5);
+    expect(s.avg).toBeCloseTo(6.4);
+    expect(s.byTopic.map((t) => [t.topic, t.avg])).toEqual([
+      ["T7", 4],
+      ["T4", 8],
+    ]);
+    expect(s.byError.map((e) => [e.tipo, e.n, e.pct])).toEqual([
+      ["plazos", 3, 75],
+      ["omision", 1, 25],
+    ]);
+  });
+  it("alumnos: los que no tienen alias no cuentan; tema débil y error habitual", () => {
+    expect([s.students, s.below]).toEqual([2, 1]);
+    expect(s.weak).toEqual([
+      { label: "A", n: 2, avg: 4.5, topic: "T7", error: "plazos" },
+    ]);
+  });
+  it("semáforo", () => {
+    expect([level(4.9), level(5), level(6.5)]).toEqual([
+      "crit",
+      "warn",
+      "good",
+    ]);
+  });
+});
+
+describe("texto", () => {
+  it("extrae los párrafos de un document.xml de Word", () => {
+    const xml =
+      '<w:document><w:body><w:p><w:r><w:t>Artículo 1.</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> Objeto &amp; fin</w:t></w:r></w:p><w:p><w:r><w:t>Segundo</w:t><w:br/><w:t>párrafo</w:t></w:r></w:p></w:body></w:document>';
+    expect(docxXmlToText(xml)).toBe(
+      "Artículo 1. Objeto & fin\nSegundo\npárrafo",
+    );
+  });
+  it("exporta una pregunta con su respuesta", () => {
+    const txt = itemsAsText([
+      {
+        id: "1",
+        org_id: ORG,
+        material_id: null,
+        kind: "test",
+        topic: "",
+        created_at: "",
+        payload: {
+          enunciado: "¿Plazo?",
+          opciones: ["Uno", "Dos"],
+          correcta: 1,
+          fundamento: "art. 21",
+          cita_literal: "",
+          explicacion: "",
+          tema: "",
+        },
+      },
+    ]);
+    expect(txt).toContain("1. ¿Plazo?");
+    expect(txt).toContain("B) Dos");
+    expect(txt).toContain("Respuesta correcta: B");
+  });
+});
