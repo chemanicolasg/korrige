@@ -423,6 +423,7 @@ describe("IA · formato de examen oficial", () => {
   it("el estilo oficial va por defecto en las instrucciones del sistema", () => {
     expect(SYSTEM_GENERATE).toContain(OFFICIAL_STYLE);
     expect(OFFICIAL_STYLE).toContain("Supuesto práctico tipo test");
+    expect(OFFICIAL_STYLE).toContain("Temarios técnicos");
   });
   it("distingue preguntas teóricas, prácticas y supuesto", () => {
     expect(

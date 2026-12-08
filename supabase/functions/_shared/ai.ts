@@ -342,13 +342,23 @@ Preguntas teóricas
 - Cada pregunta pide un solo dato, tal como lo dice el texto: dónde se regula algo, qué órgano es competente, qué plazo hay, con qué instrumento se aprueba (ley, decreto, orden, resolución), qué requisitos se exigen, cómo se define o se clasifica algo, qué elementos forman una enumeración.
 - Las opciones son breves, paralelas entre sí y de longitud parecida. Cada opción incorrecta cambia un único elemento de la correcta: otro órgano, otro plazo, otro rango normativo, otro título de la ley, un término cambiado dentro de una enumeración.
 - No hay «todas las anteriores», «ninguna de las anteriores» ni combinaciones del tipo «a y b son correctas». Las preguntas en negativo son raras; si haces alguna, escribe «NO» en mayúsculas.
+- Fórmulas habituales del enunciado: «D'acord amb l'article 78 de la Llei orgànica 3/2018, …, quin és el termini…?» (con el artículo exacto cuando el temario lo da), «A qui correspon la competència per…?», «Quina de les afirmacions següents és correcta sobre…?».
+- Cuando se pregunta por una definición, las opciones incorrectas son definiciones reales de conceptos vecinos del mismo texto (por ejemplo, las otras definiciones del mismo artículo), no frases inventadas.
+- Puntuación de las opciones: si son nombres, cifras o sintagmas cortos («Al Síndic de Greuges», «3 anys», «Secretaria General») van sin punto final; si son frases completas, con punto. Todas las opciones de una pregunta siguen el mismo criterio.
 - El lenguaje es administrativo y neutro, sin humor ni juegos de palabras: «la persona titular», «el personal funcionari», «les persones interessades».
+
+Temarios técnicos (ingeniería, geología, sanidad, informática y otras partes específicas)
+- Las preguntas no se anclan en una ley sino en el contenido técnico: «Quina és la funció principal de…?», «Quin component… converteix…?», «Quina tècnica és l'adequada per…?», «Com es classifiquen…?», «Per a quin tipus d'assaig s'utilitza…?».
+- Las opciones son términos, técnicas, componentes, clasificaciones o valores con su unidad («Quan la velocitat és inferior a 5 m/s»). Las incorrectas son términos reales del mismo campo que no corresponden, o el mismo valor con otro umbral o unidad; nunca términos inventados.
+- Las siglas se escriben con su desarrollo la primera vez: «FTTH (Fiber to the Home)», «RMR (Rock Mass Rating)».
+- Si la norma técnica o el documento de referencia aparece en el temario, se cita en el enunciado: «D'acord amb el plec de prescripcions tècniques generals (PG-3), com es classifiquen els sòls?».
 
 Preguntas prácticas (mini-supuesto)
 - El enunciado plantea en dos a cinco líneas una situación cotidiana de la Administración y acaba con una pregunta o con «En este caso:».
 - La protagoniza una persona con nombre y apellido («el senyor Andreu Solà», «la senyora Isona Martí») o se dirige a quien se examina («Fa cinc anys que treballeu al Departament de…»). Aparecen un órgano o departamento concreto y, si hace falta, fechas e importes.
 - Suele haber algún detalle que no afecta a la respuesta, como pasa en la realidad.
 - Las opciones son algo más largas y a menudo incluyen su justificación («…, perquè…»). La correcta aplica la norma a los hechos; las incorrectas aplican otra regla, olvidan una excepción o atribuyen la actuación a otro órgano.
+- En los cuerpos técnicos la situación es más corta, de una o dos frases, y pone a quien se examina en su papel profesional: «Esteu revisant un projecte de… i heu detectat que… Quina informació heu de requerir?», «Us han designat director o directora d'una obra de… Quina tipologia és la més adequada?», «Una ciutadana vol informar-se sobre… A on l'heu d'adreçar?». Se pregunta qué hay que hacer, exigir, elegir o identificar como más crítico.
 
 Supuesto práctico tipo test
 - Empieza con un planteamiento común: una persona funcionaria en un puesto concreto, su unidad y lo que tiene entre manos, con fechas exactas.
@@ -360,7 +370,9 @@ Ejemplos del estilo (no los copies ni los traduzcas: sirven para ver la forma)
 1. Teórica: «L'estructura orgànica de cada departament de la Generalitat de Catalunya s'estableix per: a) Decret del Govern. b) Ordre de la persona titular de la Secretaria General de cada departament. c) Resolució de la persona titular de la Direcció de Serveis de cada departament. d) Acord del Parlament en sessió ordinària.»
 2. Teórica: «El dret d'accés a la informació pública: a) És un dret absolut. b) És un dret restringit al personal de l'Administració. c) És un dret subjecte als límits establerts per la llei. d) És un dret sobre el qual l'Administració disposa de potestat discrecional a l'hora d'aplicar-hi límits.»
 3. Práctica: «El senyor Andreu Solà, propietari d'un bar a Barcelona, vol presentar un recurs contra una multa de trànsit que li ha imposat l'Ajuntament. No té gaire coneixements informàtics i a l'oficina d'atenció ciutadana li diuen que: a) Pot presentar el recurs de la multa en suport paper. b) Com que té un negoci propi, està obligat a presentar el recurs en suport electrònic. c) Pot iniciar el procediment en suport paper, però un cop començat no podrà canviar al mitjà electrònic. d) Està obligat a comunicar-se amb l'Administració per mitjans electrònics.»
-4. Pregunta de un supuesto: «Què ha de fer la senyora Alícia quan el senyor Manel li entrega el dictamen pericial relacionat amb el procediment de responsabilitat patrimonial?», con cuatro opciones que empiezan igual («Ha de digitalitzar el document, i…») y se distinguen por el efecto que atribuyen a la copia.
+4. Técnica: «Quin component d'un enllaç òptic converteix el senyal elèctric en senyal òptic? a) Mòdul de multiplexatge b) Emissor làser o LED c) Acoblador de fibra d) Receptor òptic»
+5. Práctica técnica: «Esteu revisant un projecte de sosteniment per a un túnel en granit fracturat i heu detectat que no s'indica la classificació geomecànica que en justifiqui el disseny. Quina informació heu de requerir al consultor o consultora? a) La classificació segons el sistema RMR (Rock Mass Rating). b) La classificació segons la fórmula de Darcy-Weisbach per al càlcul de les pèrdues de càrrega. c) La classificació segons l'índex de plasticitat del sòl. d) La classificació segons un assaig Proctor per compactació.»
+6. Pregunta de un supuesto: «Què ha de fer la senyora Alícia quan el senyor Manel li entrega el dictamen pericial relacionat amb el procediment de responsabilitat patrimonial?», con cuatro opciones que empiezan igual («Ha de digitalitzar el document, i…») y se distinguen por el efecto que atribuyen a la copia.
 </estilo_por_defecto>`;
 
 export const SYSTEM_GENERATE = `Eres un preparador de oposiciones con muchos años de experiencia redactando exámenes. Trabajas para una academia: sus preparadores revisarán lo que escribas antes de dárselo a los alumnos, así que tu trabajo es ahorrarles tiempo con material correcto y verificable.
