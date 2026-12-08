@@ -140,6 +140,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
       <Card testid="panel-oficiales" title={tr("Exámenes oficiales")} text={tr("Añade al banco exámenes reales de oposiciones anteriores, con sus respuestas.")} stat={tr("{n} preguntas oficiales en el banco", { n: officialCount })} action={tr("Ver exámenes oficiales")} onClick={() => setOfficial(true)} />
       <Card testid="panel-materiales" title={tr("Temario e instrucciones")} text={tr("Sube el temario y los ejemplos, y deja escrito cómo queréis las preguntas.")} stat={tr("{n} documentos", { n: c.docs })} action={tr("Abrir materiales")} onClick={() => go("materiales")} />
       <Card testid="panel-alumnos" title={current ? tr("Alumnos del curso") : tr("Alumnos")} text={tr("La lista de alumnos, la ficha de cada uno y su portal para practicar.")} stat={tr("{n} alumnos", { n: c.students })} action={tr("Ver alumnos")} onClick={() => go("alumnos")} />
+      <Card testid="panel-corregir" title={tr("Corregir un caso práctico")} text={tr("Pega o sube la respuesta de un alumno a un caso de desarrollo y la IA la corrige con vuestros criterios.")} action={tr("Corregir")} onClick={() => go("corregir")} />
       <Card testid="panel-resultados" title={tr("Errores frecuentes")} text={tr("Qué falla cada alumno y el grupo en los casos prácticos, por tema y tipo de error.")} stat={tr("{n} correcciones", { n: gradings.length })} action={tr("Ver resultados")} onClick={() => go("resultados")} />
     </>,
   );

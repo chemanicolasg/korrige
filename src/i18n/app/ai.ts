@@ -456,6 +456,10 @@ export const ca: Record<string, string> = {
   "Añadir exámenes oficiales": "Afegeix exàmens oficials",
   "Todavía no hay preguntas en el banco": "Encara no hi ha preguntes al banc",
   "Un examen en línea se monta con lo que hay en el banco. Añade un examen oficial o genera preguntas con IA, y vuelve aquí.": "Un examen en línia es munta amb el que hi ha al banc. Afegeix un examen oficial o genera preguntes amb IA, i torna aquí.",
+  "Corregir un caso práctico": "Corregir un cas pràctic",
+  "Panel del curso": "Panell del curs",
+  "Pega o sube la respuesta de un alumno a un caso de desarrollo y la IA la corrige con vuestros criterios.": "Enganxa o puja la resposta d’un alumne a un cas de desenvolupament i la IA la corregeix amb els vostres criteris.",
+  "Exámenes en línea": "Exàmens en línia",
 };
 
 export const en: Record<string, string> = {
@@ -915,4 +919,8 @@ export const en: Record<string, string> = {
   "Añadir exámenes oficiales": "Add official exams",
   "Todavía no hay preguntas en el banco": "There are no questions in the bank yet",
   "Un examen en línea se monta con lo que hay en el banco. Añade un examen oficial o genera preguntas con IA, y vuelve aquí.": "An online exam is built from what is in the bank. Add an official exam or generate questions with AI, then come back here.",
+  "Corregir un caso práctico": "Mark a written case",
+  "Panel del curso": "Course dashboard",
+  "Pega o sube la respuesta de un alumno a un caso de desarrollo y la IA la corrige con vuestros criterios.": "Paste or upload a student’s answer to a written case and the AI marks it against your criteria.",
+  "Exámenes en línea": "Online exams",
 };

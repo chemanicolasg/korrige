@@ -1,4 +1,5 @@
 /** Exámenes en línea: el profesor los monta con preguntas del banco, comparte el enlace y ve los resultados. */
+import { useSearchParams } from "react-router-dom";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
@@ -240,7 +241,7 @@ type Course = { id: string; name: string } | null;
  * Alumnos. Dentro de un curso: sus matriculados (añadir a alguien lo matricula; si ya estaba en la
  * lista de la organización, conserva su código). Fuera de un curso: toda la lista de la organización.
  */
-function Students({ all, enrollments, course, courseFolder, folders, items, quizzes, onBack, onChanged, onFolderChanged }: { all: Student[]; enrollments: Enrollment[]; course: Course; courseFolder: AiFolder | null; folders: AiFolder[]; items: AiItem[]; quizzes: Quiz[]; onBack: () => void; onChanged: () => Promise<void>; onFolderChanged: () => Promise<void> }) {
+function Students({ all, enrollments, course, courseFolder, folders, items, quizzes, onBack, backLabel, onChanged, onFolderChanged }: { backLabel: string; all: Student[]; enrollments: Enrollment[]; course: Course; courseFolder: AiFolder | null; folders: AiFolder[]; items: AiItem[]; quizzes: Quiz[]; onBack: () => void; onChanged: () => Promise<void>; onFolderChanged: () => Promise<void> }) {
   const { db, org } = useSession();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -285,7 +286,7 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
     <div className="space-y-4" data-testid="quiz-students">
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn btn-sm" onClick={onBack}>
-          ← {tr("Exámenes")}
+          ← {backLabel}
         </button>
         <h2 className="mr-auto text-lg font-semibold">{course ? tr("Alumnos de {curso} ({n})", { curso: course.name, n: students.length }) : tr("Alumnos ({n})", { n: students.length })}</h2>
         <button
@@ -434,7 +435,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
     <div className="space-y-4" data-testid="quiz-detail">
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn btn-sm" onClick={onBack}>
-          ← {tr("Exámenes")}
+          ← {tr("Exámenes en línea")}
         </button>
         <h2 className="mr-auto text-lg font-semibold">
           {quiz.title} <span className={`badge ml-1 align-middle ${quiz.open ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"}`}>{quiz.open ? tr("Abierto") : tr("Cerrado")}</span>
@@ -666,6 +667,7 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   const [counts, setCounts] = useState<Record<string, { n: number; sum: number }>>({});
   const [students, setStudents] = useState<Student[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [, setParams] = useSearchParams();
   const [roster, setRoster] = useState(initial === "alumnos");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(initial === "nuevo");
@@ -703,7 +705,7 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   if (!quizzes) return error ? <ErrorBox error={error} onRetry={load} /> : <Spinner />;
   const mine = courseStudents(students, enrollments, course?.id);
   if (current) return <QuizDetail quiz={current} students={courseStudents(students, enrollments, current.course_id)} onBack={() => setOpenId(null)} onChanged={load} />;
-  if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} folders={folders} items={items} quizzes={quizzes} onBack={() => setRoster(false)} onChanged={load} onFolderChanged={onFolderChanged} />;
+  if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} folders={folders} items={items} quizzes={quizzes} backLabel={initial === "alumnos" ? tr("Panel del curso") : tr("Exámenes en línea")} onBack={() => (initial === "alumnos" ? setParams({ tab: "panel", ...(folderId ? { carpeta: folderId } : {}) }, { replace: true }) : setRoster(false))} onChanged={load} onFolderChanged={onFolderChanged} />;
   if (mock)
     return (
       <MockForm

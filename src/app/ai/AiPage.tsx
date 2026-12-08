@@ -1757,7 +1757,7 @@ function FolderBar({ ctx }: { ctx: Ctx }) {
             onClick={() => ctx.open(f.id)}
           >
             {f.name}{" "}
-            <span className="text-xs text-slate-500">{count(f.id)}</span>
+            <span className="text-xs text-slate-500">· {tr("{n} preguntas", { n: count(f.id) })}</span>
           </button>
         ))}
         {ctx.admin && canNest && !form && (
@@ -1943,14 +1943,15 @@ export default function AiPage() {
       /* sin almacenamiento */
     }
   };
-  const tabs: [Tab, string][] = [
-    ["panel", tr("Panel")],
-    ["materiales", tr("1. Materiales")],
-    ["generar", tr("2. Generar")],
-    ["examenes", tr("3. Exámenes en línea")],
-    ["corregir", tr("4. Corregir")],
-    ["resultados", tr("5. Resultados")],
-  ];
+  // sin pestañas: se entra a cada sección desde las tarjetas del panel y se vuelve con un botón
+  const sections: Record<Exclude<Tab, "panel">, string> = {
+    materiales: tr("Temario e instrucciones"),
+    generar: tr("Generar preguntas y casos"),
+    examenes: tr("Exámenes en línea"),
+    corregir: tr("Corregir un caso práctico"),
+    resultados: tr("Errores frecuentes"),
+  };
+
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1986,22 +1987,14 @@ export default function AiPage() {
           <FolderBar ctx={ctx} />
         </div>
       )}
-      <div
-        className="mt-4 flex flex-wrap gap-1 border-b border-slate-200"
-        role="tablist"
-      >
-        {tabs.map(([t, label]) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-brand-700 text-brand-800" : "border-transparent text-slate-600 hover:text-ink"}`}
-            onClick={() => setTab(t)}
-          >
-            {label}
+      {tab !== "panel" && !(tab === "examenes" && view === "alumnos") && (
+        <div className="mt-5 flex flex-wrap items-center gap-3" data-testid="ai-section">
+          <button className="btn btn-sm" onClick={() => setTab("panel")}>
+            ← {ctx?.chain.length ? tr("Panel del curso") : tr("Panel")}
           </button>
-        ))}
-      </div>
+          <h2 className="text-lg font-semibold">{sections[tab]}</h2>
+        </div>
+      )}
       <div className="mt-4 space-y-4">
         {(tab === "generar" || tab === "corregir") && (
           <Notice>
