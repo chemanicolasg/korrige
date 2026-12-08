@@ -51,7 +51,7 @@ function Card({ title, text, stat, action, primary, onClick, testid }: { title: 
   );
 }
 
-function Step({ n, done, title, text, action, onClick }: { n: number; done: boolean; title: string; text: string; action: string; onClick: () => void }) {
+function Step({ n, done, title, text, action, onClick, action2, onClick2 }: { n: number; done: boolean; title: string; text: string; action: string; onClick: () => void; action2?: string; onClick2?: () => void }) {
   return (
     <li className="flex items-start gap-3 py-2.5">
       <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${done ? "bg-emerald-600 text-white" : "border border-slate-300 text-slate-600"}`} aria-hidden>
@@ -64,9 +64,16 @@ function Step({ n, done, title, text, action, onClick }: { n: number; done: bool
         </span>
         <span className="block text-xs text-slate-500">{text}</span>
       </span>
-      <button type="button" className={done ? "btn btn-sm" : "btn-primary btn-sm"} onClick={onClick}>
-        {action}
-      </button>
+      <span className="flex shrink-0 flex-wrap justify-end gap-2">
+        <button type="button" className={done ? "btn btn-sm" : "btn-primary btn-sm"} onClick={onClick}>
+          {action}
+        </button>
+        {action2 && onClick2 && (
+          <button type="button" className="btn btn-sm" onClick={onClick2}>
+            {action2}
+          </button>
+        )}
+      </span>
     </li>
   );
 }
@@ -75,7 +82,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
   const { db, org } = useSession();
   const [extra, setExtra] = useState<Extra>({ quizzes: [], attempts: [], students: [], enrollments: [] });
   const [creating, setCreating] = useState(false);
-  const [official, setOfficial] = useState(false);
+  const [official, setOfficial] = useState(() => new URLSearchParams(location.search).get("ver") === "oficiales");
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
@@ -211,10 +218,10 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
       <section className="card p-5" data-testid="panel-pasos">
         <h2 className="text-base font-semibold">{tr("Primeros pasos")}</h2>
         <ol className="mt-2 divide-y divide-slate-100">
-          <Step n={1} done={hasSyllabus} title={tr("Sube el temario")} text={tr("El PDF o Word del que saldrán las preguntas. Mejor un documento por tema.")} action={tr("Subir temario")} onClick={() => go("materiales")} />
-          <Step n={2} done={items.length > 0} title={tr("Genera preguntas y casos")} text={tr("Tipo test, supuestos o casos de desarrollo, con el formato del examen oficial.")} action={tr("Generar")} onClick={() => go("generar")} />
-          <Step n={3} done={c.students > 0} title={tr("Añade a tus alumnos")} text={tr("Pega la lista: cada uno recibe un código personal para entrar.")} action={tr("Añadir alumnos")} onClick={() => go("alumnos")} />
-          <Step n={4} done={c.quizzes > 0} title={tr("Crea un examen en línea")} text={tr("Elige las preguntas, el tiempo y los intentos, y envía el enlace.")} action={tr("Crear examen")} onClick={() => go("examen-nuevo")} />
+          <Step n={1} done={items.length > 0} title={tr("Llena el banco de preguntas")} text={tr("Añade exámenes oficiales de convocatorias anteriores, o sube vuestro temario y genera preguntas con IA.")} action={tr("Exámenes oficiales")} onClick={() => setOfficial(true)} action2={hasSyllabus ? tr("Generar con IA") : tr("Subir temario")} onClick2={() => go(hasSyllabus ? "generar" : "materiales")} />
+          <Step n={2} done={c.students > 0} title={tr("Añade a tus alumnos")} text={tr("Pega la lista: cada uno recibe un código personal para entrar.")} action={tr("Añadir alumnos")} onClick={() => go("alumnos")} />
+          <Step n={3} done={c.quizzes > 0} title={tr("Pon un examen o un simulacro")} text={tr("Elige las preguntas, el tiempo y los intentos, y envía el enlace.")} action={tr("Crear examen")} onClick={() => go("examen-nuevo")} action2={tr("Simulacro")} onClick2={() => go("simulacro")} />
+          <Step n={4} done={!!chain[0]?.practice} title={tr("Abre el portal del alumno")} text={tr("Para que practiquen por su cuenta con test al azar y repasen sus fallos.")} action={tr("Abrir portal")} onClick={() => go("alumnos")} />
           <Step n={5} done={c.answers > 0} title={tr("Consulta los resultados")} text={tr("Notas por alumno, preguntas más falladas y temas que hay que reforzar.")} action={tr("Ver exámenes")} onClick={() => go("examenes")} />
         </ol>
       </section>

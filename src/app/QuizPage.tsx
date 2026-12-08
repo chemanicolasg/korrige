@@ -84,6 +84,7 @@ const STR = {
     language: 'Idioma',
     question: 'Pregunta',
     about: 'Examen creado con Korrige.',
+    backPortal: '← Volver a mi curso',
   },
   ca: {
     pinTitle: 'El teu codi personal',
@@ -152,6 +153,7 @@ const STR = {
     language: 'Idioma',
     question: 'Pregunta',
     about: 'Examen creat amb Korrige.',
+    backPortal: '← Torna al meu curs',
   },
   en: {
     pinTitle: 'Your personal code',
@@ -220,6 +222,7 @@ const STR = {
     language: 'Language',
     question: 'Question',
     about: 'Exam created with Korrige.',
+    backPortal: '← Back to my course',
   },
 } satisfies Record<Locale, unknown>;
 type T = (typeof STR)['es'];
@@ -649,6 +652,9 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
 export default function QuizPage() {
   const { code: urlCode, pin: urlPin } = useParams();
   const nav = useNavigate();
+  // si viene del portal del curso, se le ofrece volver a él
+  const portal = cleanQuizCode(new URLSearchParams(location.search).get('portal') ?? '');
+  const portalHref = portal.length === 8 && urlPin ? `/p/${portal}/${urlPin}` : '';
   const code = cleanQuizCode(urlCode ?? '');
   const pin = cleanPin(urlPin ?? '');
   const [typed, setTyped] = useState('');
@@ -769,6 +775,13 @@ export default function QuizPage() {
             </div>
           )}
         </div>
+        {portalHref && (
+          <p className="mt-8">
+            <a className="btn" href={portalHref} data-testid="quiz-back-portal">
+              {t.backPortal}
+            </a>
+          </p>
+        )}
         <p className="mt-10 text-xs text-slate-400">{t.about}</p>
       </main>
     </div>

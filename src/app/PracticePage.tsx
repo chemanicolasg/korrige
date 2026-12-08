@@ -282,7 +282,9 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [run, setRun] = useState<Running | null>(null);
-  const topics = useMemo(() => [...home.topics].sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true })), [home.topics]);
+  const nat = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true });
+  const topics = useMemo(() => [...home.topics].sort((a, b) => nat(a.group ?? '', b.group ?? '') || nat(a.name, b.name)), [home.topics]);
+  const groups = useMemo(() => [...new Set(topics.map((x) => x.group ?? ''))], [topics]);
   const total = topics.reduce((n, x) => n + x.n, 0) + home.loose;
   const sizes = [...new Set([10, 20, 30, 50, ...(official ? [official] : [])])].sort((a, b) => a - b);
 
@@ -335,7 +337,7 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
                       {q.best !== null && ` · ${t.best}: ${comma(Number(q.best))}`}
                     </span>
                   </span>
-                  <a className={left ? 'btn-primary btn-sm' : 'btn btn-sm'} href={`/e/${q.code}/${pin}`}>
+                  <a className={left ? 'btn-primary btn-sm' : 'btn btn-sm'} href={`/e/${q.code}/${pin}?portal=${code}`}>
                     {!left ? t.seeIt : q.used ? t.again : t.doIt}
                   </a>
                 </li>
@@ -356,8 +358,11 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
                 <input type="checkbox" checked={!picked.length} onChange={() => setPicked([])} />
                 {t.allTopics} <span className="text-xs font-normal text-slate-500">({total})</span>
               </label>
-              <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
-                {topics.map((x) => (
+              {groups.map((g) => (
+              <div key={g} className="mt-2">
+              {g && <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{g}</p>}
+              <ul className="mt-1 grid gap-1 text-sm sm:grid-cols-2">
+                {topics.filter((x) => (x.group ?? '') === g).map((x) => (
                   <li key={x.id}>
                     <label className="flex items-start gap-2">
                       <input type="checkbox" className="mt-1" checked={picked.includes(x.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, x.id] : p.filter((id) => id !== x.id)))} />
@@ -368,6 +373,8 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
                   </li>
                 ))}
               </ul>
+              </div>
+              ))}
             </fieldset>
             <div className="flex flex-wrap items-end gap-3">
               <label className="block text-sm">

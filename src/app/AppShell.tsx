@@ -163,7 +163,7 @@ export default function AppShell() {
         {org || loc.pathname.startsWith('/app/cuenta') ? <Outlet /> : <Onboarding />}
       </main>
       {(showTutorial || firstVisit) && <Tutorial canCreateExam={canCreateExam} onClose={closeTutorial} />}
-      <footer className="mx-auto max-w-7xl px-4 pb-8 pt-4 text-xs text-slate-400">
+      {!loc.pathname.startsWith('/app/ia') && <footer className="mx-auto max-w-7xl px-4 pb-8 pt-4 text-xs text-slate-400">
         <Notice>
           <span className="text-xs">
             <button className="font-medium underline" onClick={() => setShowTutorial(true)}>
@@ -175,7 +175,7 @@ export default function AppShell() {
             </Link>
           </span>
         </Notice>
-      </footer>
+      </footer>}
     </div>
   );
 }

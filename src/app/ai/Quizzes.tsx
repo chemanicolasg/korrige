@@ -2,11 +2,11 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiFolder, AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage, folderSubtree } from "../../lib/ai";
+import { AiFolder, AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage, folderSubtree, foldersInOrder } from "../../lib/ai";
 import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
 import { pickRandom } from "../../lib/official";
 import { useSession } from "../AuthContext";
-import { MockForm, PortalBox, StudentProfile, topicOfItem } from "./StudentTools";
+import { FillBank, MockForm, PortalBox, StudentProfile, topicOfItem } from "./StudentTools";
 
 const LETTERS = "ABCDE";
 const PENALTIES: [number, () => string][] = [
@@ -25,7 +25,8 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
   const [penalty, setPenalty] = useState(0);
   const [minutes, setMinutes] = useState("");
   const [showResults, setShowResults] = useState(true);
-  const [access, setAccess] = useState<"open" | "roster">("open");
+  // con alumnos en el curso, lo normal es que el examen sea para ellos
+  const [access, setAccess] = useState<"open" | "roster">(students.length ? "roster" : "open");
   const [groupFilter, setGroupFilter] = useState("");
   const [maxAttempts, setMaxAttempts] = useState("1");
   const [caseWeight, setCaseWeight] = useState(50);
@@ -37,7 +38,7 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
   // temas (carpetas) que tienen algo de ese tipo: se elige uno y entran él y lo que cuelga de él
   const folderChoices = useMemo(() => {
     const withItems = new Set(usable.filter((i) => i.kind === rnd.kind && i.folder_id && i.folder_id !== folderId).map((i) => i.folder_id as string));
-    return folders.filter((f) => f.id !== folderId && [...folderSubtree(folders, f.id)].some((id) => withItems.has(id))).sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+    return foldersInOrder(folders, folderId).filter((x) => [...folderSubtree(folders, x.folder.id)].some((id) => withItems.has(id)));
   }, [usable, folders, folderId, rnd.kind]);
   const inFolder = useMemo(() => (rnd.folder ? folderSubtree(folders, rnd.folder) : null), [folders, rnd.folder]);
   const isOfficial = (i: AiItem) => !!(i.payload as { origen_id?: string }).origen_id;
@@ -80,8 +81,8 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
   }
   if (!usable.length)
     return (
-      <Empty title={tr("Primero genera preguntas o casos")} action={<button className="btn" onClick={onCancel}>{tr("Volver")}</button>}>
-        {tr("Un examen en línea se monta con lo que hay en el banco: preguntas tipo test, supuestos y casos de desarrollo. Genera algunos en «Generar».")}
+      <Empty title={tr("Todavía no hay preguntas en el banco")} action={<FillBank folderId={folderId} onCancel={onCancel} />}>
+        {tr("Un examen en línea se monta con lo que hay en el banco. Añade un examen oficial o genera preguntas con IA, y vuelve aquí.")}
       </Empty>
     );
   return (
@@ -119,8 +120,8 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
               <select className="input mt-1 w-56 max-w-full py-1.5" value={rnd.folder} onChange={(e) => setRnd({ ...rnd, folder: e.target.value })} data-testid="quiz-random-folder">
                 <option value="">{tr("Todos los temas")}</option>
                 {folderChoices.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
+                  <option key={x.folder.id} value={x.folder.id}>
+                    {"\u00A0\u00A0\u00A0".repeat(x.depth - 1) + x.folder.name}
                   </option>
                 ))}
               </select>
@@ -497,7 +498,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
                 [tr("Han contestado"), String(s.n)],
                 [tr("Nota media"), fmtNum(s.avg, 2)],
                 [tr("Por debajo de 5"), `${s.below} (${fmtNum((s.below / s.n) * 100, 0)} %)`],
-                [tr("Tema más flojo"), s.topics[0] ? `${s.topics[0].topic} · ${fmtNum(s.topics[0].pct, 0)} %` : "—"],
+                [tr("Tema más flojo"), s.topics[0] ? `${s.topics[0].topic === "—" ? tr("Sin tema") : s.topics[0].topic} · ${fmtNum(s.topics[0].pct, 0)} %` : "—"],
               ] as [string, string][]
             ).map(([k, v]) => (
               <div key={k} className="card min-w-0 p-4">
@@ -514,7 +515,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
                   <li key={t.topic}>
                     <div className="flex justify-between gap-3">
                       <span className="min-w-0 break-words">
-                        {t.topic} <span className="text-xs text-slate-500">({t.questions})</span>
+                        {t.topic === "—" ? tr("Sin tema") : t.topic} <span className="text-xs text-slate-500">({t.questions})</span>
                       </span>
                       <b className="tabular-nums">{fmtNum(t.pct, 0)} %</b>
                     </div>

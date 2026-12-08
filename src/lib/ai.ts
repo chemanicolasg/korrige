@@ -433,3 +433,22 @@ export function itemsAsText(items: AiItem[]): string {
     })
     .join("\n\n");
 }
+
+/**
+ * Carpetas que cuelgan de `rootId`, en el orden del árbol (hermanas por nombre, con los números en
+ * su orden), cada una con su profundidad y el nombre de la carpeta que la contiene (vacío si cuelga
+ * directamente de la raíz). Así «Tema 1» de cada parte sale debajo de su parte y no mezclado.
+ */
+export function foldersInOrder<T extends FolderNode>(folders: T[], rootId: string | null): { folder: T; depth: number; group: string }[] {
+  const kids = new Map<string | null, T[]>();
+  for (const f of folders) kids.set(f.parent_id, [...(kids.get(f.parent_id) ?? []), f]);
+  const out: { folder: T; depth: number; group: string }[] = [];
+  const walk = (id: string | null, depth: number, group: string) => {
+    for (const f of [...(kids.get(id) ?? [])].sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }))) {
+      out.push({ folder: f, depth, group });
+      walk(f.id, depth + 1, f.name);
+    }
+  };
+  walk(rootId, 1, "");
+  return out;
+}

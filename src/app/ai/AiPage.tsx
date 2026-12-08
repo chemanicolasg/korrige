@@ -126,63 +126,29 @@ interface Ctx {
 
 const STEPS = (): { title: string; text: string; tip: string }[] => [
   {
-    title: tr("Organiza por cursos, temas y carpetas"),
-    text: tr(
-      "Arriba ves dónde estás. Crea un curso, dentro sus temas y, si hace falta, carpetas. Cada nivel guarda su temario, sus ejemplos y sus instrucciones, y no hay que volver a subirlos.",
-    ),
-    tip: tr(
-      "Lo que pongas en un curso vale para todos sus temas; lo de un tema, solo para ese tema.",
-    ),
+    title: tr("Un curso por cada oposición"),
+    text: tr("Crea el curso eligiendo la oposición en el catálogo: sale con todos sus temas oficiales. Si no está, pega el programa o empieza en blanco."),
+    tip: tr("Cada curso tiene su banco de preguntas, sus exámenes y sus propios alumnos."),
   },
   {
-    title: tr("Sube un tema del temario"),
-    text: tr(
-      "En «Materiales», sube el tema o la normativa en PDF o Word, o pega el texto. Todo lo que se genere saldrá de ese texto, no de la memoria del modelo.",
-    ),
-    tip: tr(
-      "Mejor un tema por documento que el temario entero: las preguntas salen más precisas.",
-    ),
+    title: tr("Llena el banco de preguntas"),
+    text: tr("Dos caminos, y puedes usar los dos: añadir exámenes oficiales de convocatorias anteriores (ya vienen con su respuesta) o subir vuestro temario y generar preguntas y casos con IA."),
+    tip: tr("Las preguntas generadas son un borrador: revísalas antes de dárselas a los alumnos."),
   },
   {
-    title: tr("Añade ejemplos de vuestro estilo (opcional)"),
-    text: tr(
-      "Sube unas cuantas preguntas tipo test y un caso práctico de los que ya usáis. Korrige imitará su redacción, su longitud y su nivel.",
-    ),
-    tip: tr("Con cinco o diez preguntas de ejemplo es suficiente."),
+    title: tr("Añade a tus alumnos"),
+    text: tr("Pega la lista del curso. Cada alumno recibe un código personal con el que entra, sin crear cuenta. Si abres el portal del alumno, además practica por su cuenta y repasa sus fallos."),
+    tip: tr("Un alumno solo entra en los cursos en los que está matriculado."),
   },
   {
-    title: tr("Genera preguntas y casos prácticos"),
-    text: tr(
-      "En «Generar», elige el tema, cuántas preguntas quieres y la dificultad. Cada pregunta trae la respuesta correcta, el artículo en que se basa y la cita literal del temario.",
-    ),
-    tip: tr(
-      "Revísalas siempre antes de dárselas a los alumnos: es un borrador que ahorra trabajo, no un sustituto del preparador.",
-    ),
+    title: tr("Pon exámenes y simulacros"),
+    text: tr("Monta un examen eligiendo preguntas (a mano o al azar por tema) o crea un simulacro con el formato del examen oficial en un clic. Envías el enlace y se corrige solo."),
+    tip: tr("Tú decides el tiempo, los intentos, si los errores restan y si el alumno ve la corrección."),
   },
   {
-    title: tr("Pasa el examen a tus alumnos"),
-    text: tr(
-      "En «Exámenes en línea», elige preguntas del banco y crea un examen. Envía el enlace a los alumnos: lo contestan desde el móvil o el ordenador, sin crear cuenta, y se corrige solo.",
-    ),
-    tip: tr(
-      "Verás la nota de cada alumno y en qué preguntas y temas falla más el grupo.",
-    ),
-  },
-  {
-    title: tr("Corrige casos prácticos"),
-    text: tr(
-      "En «Corregir», elige el caso, pega o sube la respuesta del alumno y recibirás la nota, la puntuación por criterio y una valoración razonada.",
-    ),
-    tip: tr(
-      "Usa un alias en lugar del nombre del alumno (por ejemplo, «Alumno 07»).",
-    ),
-  },
-  {
-    title: tr("Mira qué falla cada alumno y el grupo"),
-    text: tr(
-      "«Resultados» reúne las correcciones: nota media por tema, tipos de error más frecuentes y alumnos que necesitan refuerzo.",
-    ),
-    tip: tr("Cuantas más correcciones haya, más fiable es la clasificación."),
+    title: tr("Mira los resultados"),
+    text: tr("De cada examen: nota de cada alumno, preguntas más falladas y temas flojos del grupo. De cada alumno: su ficha con la evolución y sus temas débiles."),
+    tip: tr("Los casos de desarrollo los corrige la IA con vuestros criterios, y el alumno ve la valoración."),
   },
 ];
 
@@ -1679,8 +1645,7 @@ function FolderBar({ ctx }: { ctx: Ctx }) {
   const canNest = depth < 4;
   const count = (id: string) => {
     const sub = folderSubtree(ctx.folders, id);
-    return ctx.materials.filter((m) => m.folder_id && sub.has(m.folder_id))
-      .length;
+    return ctx.items.filter((i) => i.folder_id && sub.has(i.folder_id)).length;
   };
   useEffect(() => {
     setForm(null);

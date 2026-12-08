@@ -1,8 +1,9 @@
 /** Ficha del alumno, portal del alumno de un curso y simulacro en un clic. */
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Empty, ErrorBox, Field, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiFolder, AiItem, folderSubtree } from "../../lib/ai";
+import { AiFolder, AiItem, foldersInOrder } from "../../lib/ai";
 import { pickRandom } from "../../lib/official";
 import { PracticeSession, Quiz, QuizAttempt, Student, practiceUrl, quizQuestions, studentStats } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
@@ -142,11 +143,12 @@ export function PortalBox({ course, students, folders, items, onChanged }: { cou
   }
   // temas del curso con preguntas tipo test: el profesor decide cuáles se pueden practicar
   const topics = useMemo(() => {
-    const sub = folderSubtree(folders, course.id);
     const count = new Map<string, number>();
-    for (const i of items) if (i.kind === "test" && i.folder_id && i.folder_id !== course.id && sub.has(i.folder_id)) count.set(i.folder_id, (count.get(i.folder_id) ?? 0) + 1);
-    return folders.filter((f) => count.has(f.id)).map((f) => ({ ...f, n: count.get(f.id) as number })).sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+    for (const i of items) if (i.kind === "test" && i.folder_id) count.set(i.folder_id, (count.get(i.folder_id) ?? 0) + 1);
+    return foldersInOrder(folders, course.id).filter((x) => count.has(x.folder.id)).map((x) => ({ ...x.folder, group: x.group, n: count.get(x.folder.id) as number }));
   }, [folders, items, course.id]);
+  const groups = useMemo(() => [...new Set(topics.map((x) => x.group))], [topics]);
+  const active = topics.filter((x) => !x.practice_off).length;
   const set = async (id: string, patch: Record<string, unknown>) => {
     setError("");
     try {
@@ -184,22 +186,29 @@ export function PortalBox({ course, students, folders, items, onChanged }: { cou
         <span className="text-xs text-slate-500">{tr("Es el idioma de las páginas del alumno (él puede cambiarlo) y el de las preguntas que genere la IA en este curso.")}</span>
       </label>
       {course.practice && topics.length > 0 && (
-        <fieldset className="mt-4" data-testid="portal-topics">
-          <legend className="text-sm font-medium">{tr("Temas que pueden practicar")}</legend>
-          <p className="text-xs text-slate-500">{tr("Desmarca un tema para que sus preguntas no salgan en la práctica libre (por ejemplo, si aún no lo habéis dado).")}</p>
-          <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
-            {topics.map((f) => (
-              <li key={f.id}>
-                <label className="flex items-start gap-2">
-                  <input type="checkbox" className="mt-1" checked={!f.practice_off} onChange={(e) => void set(f.id, { practice_off: !e.target.checked })} />
-                  <span>
-                    {f.name} <span className="text-xs text-slate-500">({f.n})</span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </fieldset>
+        <details className="mt-4" data-testid="portal-topics" open={active < topics.length}>
+          <summary className="cursor-pointer text-sm font-medium">
+            {tr("Temas que pueden practicar")} <span className="font-normal text-slate-500">· {active === topics.length ? tr("todos") : tr("{a} de {n}", { a: active, n: topics.length })}</span>
+          </summary>
+          <p className="mt-1 text-xs text-slate-500">{tr("Desmarca un tema para que sus preguntas no salgan en la práctica libre (por ejemplo, si aún no lo habéis dado).")}</p>
+          {groups.map((g) => (
+            <div key={g} className="mt-2">
+              {g && <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{g}</p>}
+              <ul className="mt-1 grid gap-1 text-sm sm:grid-cols-2">
+                {topics.filter((f) => f.group === g).map((f) => (
+                  <li key={f.id}>
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" className="mt-1" checked={!f.practice_off} onChange={(e) => void set(f.id, { practice_off: !e.target.checked })} />
+                      <span>
+                        {f.name} <span className="text-xs text-slate-500">({f.n})</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
       )}
       {course.practice && url && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
@@ -264,7 +273,7 @@ export function MockForm({ items, folders, folderId, course, students, onCreated
   }
   if (!tests.length)
     return (
-      <Empty title={tr("No hay preguntas tipo test en el banco")} action={<button className="btn" onClick={onCancel}>{tr("Volver")}</button>}>
+      <Empty title={tr("No hay preguntas tipo test en el banco")} action={<FillBank folderId={folderId} onCancel={onCancel} />}>
         {tr("Añade un examen oficial o genera preguntas, y podrás montar un simulacro con un clic.")}
       </Empty>
     );
@@ -309,5 +318,24 @@ export function MockForm({ items, folders, folderId, course, students, onCreated
         </button>
       </div>
     </form>
+  );
+}
+
+/** Salidas de una pantalla que necesita preguntas y no las hay: añadir oficiales o generar. */
+export function FillBank({ folderId, onCancel }: { folderId: string | null; onCancel: () => void }) {
+  const [, setParams] = useSearchParams();
+  const to = (tab: string, ver?: string) => setParams({ tab, ...(folderId ? { carpeta: folderId } : {}), ...(ver ? { ver } : {}) }, { replace: true });
+  return (
+    <>
+      <button className="btn-primary" onClick={() => to("panel", "oficiales")}>
+        {tr("Añadir exámenes oficiales")}
+      </button>
+      <button className="btn" onClick={() => to("generar")}>
+        {tr("Generar con IA")}
+      </button>
+      <button className="btn" onClick={onCancel}>
+        {tr("Volver")}
+      </button>
+    </>
   );
 }

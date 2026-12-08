@@ -335,7 +335,8 @@ export type PracticeInfo =
       org: string;
       student: { name: string; group: string };
       exam_format: ExamFormat | null;
-      topics: { id: string; name: string; n: number }[];
+      /** `group`: la parte del programa de la que cuelga el tema (vacío si cuelga del curso). */
+      topics: { id: string; name: string; n: number; group?: string }[];
       /** Preguntas que están en el curso sin tema. */
       loose: number;
       /** Preguntas que falló o dejó en blanco la última vez que le salieron. */
