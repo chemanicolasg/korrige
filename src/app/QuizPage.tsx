@@ -1,20 +1,48 @@
 /**
- * Portal del alumno: korrige.es/e/CÓDIGO. Sin cuenta: el alumno escribe su nombre,
- * contesta el examen que ha preparado su profesor y lo envía. La corrección se hace
- * en el servidor; las respuestas correctas solo llegan después de enviar (si el profesor lo permite).
+ * Portal del alumno: korrige.es/e/CÓDIGO. Sin cuenta: el alumno escribe su nombre (o su código
+ * personal, si el examen es solo para la lista de alumnos), contesta el examen que ha preparado
+ * su profesor y lo envía. El tipo test se corrige en el servidor al enviar; los casos de
+ * desarrollo los corrige la IA en ese momento. Las respuestas correctas solo llegan después de enviar.
  */
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ErrorBox, Logo, Spinner } from '../components/ui';
 import { ENABLED_LOCALES, LOCALE_NAMES, LOCALE_PATH, Locale, detectLocale, saveLocale } from '../i18n';
-import { PublicQuiz, QuizResult, cleanQuizCode, fetchQuiz, submitQuiz } from '../lib/quiz';
+import type { Grading } from '../lib/ai';
+import { Answer, AttemptView, PublicQuestion, PublicQuiz, cleanPin, cleanQuizCode, fetchAttempt, fetchQuiz, gradeAttempt, submitQuiz } from '../lib/quiz';
 
 type Open = Extract<PublicQuiz, { status: 'open' }>;
-type Done = Extract<QuizResult, { status: 'ok' }>;
 const LETTERS = 'ABCDE';
+const isCase = (q: PublicQuestion) => q.tipo === 'desarrollo';
+const comma = (n: number) => String(n).replace('.', ',');
 
 const STR = {
   es: {
+    pinTitle: 'Tu código personal',
+    pinHelp: 'Este examen es solo para alumnos de la lista. Escribe el código personal que te ha dado tu profesor.',
+    pinBad: 'Ese código no es válido para este examen. Revísalo o pregunta a tu profesor.',
+    hello: (n: string) => `Hola, ${n}.`,
+    attempt: (a: number, m: number) => `Intento ${a} de ${m}.`,
+    noAttempts: 'Ya has usado todos los intentos de este examen.',
+    lastResult: 'Tu último resultado',
+    cases: (n: number) => (n === 1 ? '1 caso práctico de desarrollo: escribes tu respuesta y se corrige al enviar.' : `${n} casos prácticos de desarrollo: escribes tus respuestas y se corrigen al enviar.`),
+    mixed: (t: number) => `${t} preguntas tipo test, con una sola respuesta correcta en cada una.`,
+    weight: (p: number) => `Los casos prácticos cuentan un ${p} % de la nota.`,
+    yourAnswer: 'Tu respuesta',
+    write: 'Escribe aquí tu respuesta',
+    chars: (n: number) => `${n} caracteres`,
+    grading: 'Corrigiendo tu caso práctico… suele tardar alrededor de un minuto. No cierres esta página.',
+    gradeLater: 'Tu examen está enviado y guardado. La corrección del caso práctico todavía no está lista.',
+    retry: 'Comprobar de nuevo',
+    provisional: 'Nota provisional: falta la corrección de los casos prácticos.',
+    caseMark: 'Nota del caso',
+    summary: 'Valoración',
+    criteria: 'Criterios',
+    good: 'Lo que has hecho bien',
+    errors: 'Errores',
+    advice: 'Para mejorar',
+    noAnswer: 'No has contestado este caso.',
+    testPart: 'Tipo test',
     enterTitle: 'Hacer un examen',
     enterIntro: 'Escribe el código que te ha dado tu profesor.',
     code: 'Código del examen',
@@ -58,6 +86,31 @@ const STR = {
     about: 'Examen creado con Korrige.',
   },
   ca: {
+    pinTitle: 'El teu codi personal',
+    pinHelp: 'Aquest examen és només per als alumnes de la llista. Escriu el codi personal que t’ha donat el professor.',
+    pinBad: 'Aquest codi no és vàlid per a aquest examen. Revisa’l o pregunta-ho al professor.',
+    hello: (n: string) => `Hola, ${n}.`,
+    attempt: (a: number, m: number) => `Intent ${a} de ${m}.`,
+    noAttempts: 'Ja has fet servir tots els intents d’aquest examen.',
+    lastResult: 'El teu últim resultat',
+    cases: (n: number) => (n === 1 ? '1 cas pràctic de desenvolupament: escrius la teva resposta i es corregeix en enviar.' : `${n} casos pràctics de desenvolupament: escrius les teves respostes i es corregeixen en enviar.`),
+    mixed: (t: number) => `${t} preguntes tipus test, amb una sola resposta correcta a cadascuna.`,
+    weight: (p: number) => `Els casos pràctics compten un ${p} % de la nota.`,
+    yourAnswer: 'La teva resposta',
+    write: 'Escriu aquí la teva resposta',
+    chars: (n: number) => `${n} caràcters`,
+    grading: 'S’està corregint el teu cas pràctic… sol trigar al voltant d’un minut. No tanquis aquesta pàgina.',
+    gradeLater: 'El teu examen està enviat i desat. La correcció del cas pràctic encara no està llesta.',
+    retry: 'Torna-ho a comprovar',
+    provisional: 'Nota provisional: falta la correcció dels casos pràctics.',
+    caseMark: 'Nota del cas',
+    summary: 'Valoració',
+    criteria: 'Criteris',
+    good: 'El que has fet bé',
+    errors: 'Errors',
+    advice: 'Per millorar',
+    noAnswer: 'No has contestat aquest cas.',
+    testPart: 'Tipus test',
     enterTitle: 'Fer un examen',
     enterIntro: 'Escriu el codi que t’ha donat el professor.',
     code: 'Codi de l’examen',
@@ -101,6 +154,31 @@ const STR = {
     about: 'Examen creat amb Korrige.',
   },
   en: {
+    pinTitle: 'Your personal code',
+    pinHelp: 'This exam is only for students on the list. Enter the personal code your teacher gave you.',
+    pinBad: 'That code is not valid for this exam. Check it or ask your teacher.',
+    hello: (n: string) => `Hello, ${n}.`,
+    attempt: (a: number, m: number) => `Attempt ${a} of ${m}.`,
+    noAttempts: 'You have used all your attempts for this exam.',
+    lastResult: 'Your latest result',
+    cases: (n: number) => (n === 1 ? '1 written case study: you write your answer and it is marked when you submit.' : `${n} written case studies: you write your answers and they are marked when you submit.`),
+    mixed: (t: number) => `${t} multiple-choice questions, with only one correct answer each.`,
+    weight: (p: number) => `The case studies count for ${p}% of the mark.`,
+    yourAnswer: 'Your answer',
+    write: 'Write your answer here',
+    chars: (n: number) => `${n} characters`,
+    grading: 'Marking your case study… this usually takes about a minute. Do not close this page.',
+    gradeLater: 'Your exam has been submitted and saved. The case study marking is not ready yet.',
+    retry: 'Check again',
+    provisional: 'Provisional mark: the case studies have not been marked yet.',
+    caseMark: 'Case mark',
+    summary: 'Assessment',
+    criteria: 'Criteria',
+    good: 'What you did well',
+    errors: 'Errors',
+    advice: 'To improve',
+    noAnswer: 'You did not answer this case.',
+    testPart: 'Multiple choice',
     enterTitle: 'Take an exam',
     enterIntro: 'Enter the code your teacher gave you.',
     code: 'Exam code',
@@ -149,60 +227,190 @@ type T = (typeof STR)['es'];
 /** Fracción legible: 0,3333 → «1/3». */
 const fraction = (p: number) => {
   for (const d of [2, 3, 4, 5, 6]) if (Math.abs(p - 1 / d) < 0.002) return `1/${d}`;
-  return String(Math.round(p * 100) / 100).replace('.', ',');
+  return comma(Math.round(p * 100) / 100);
 };
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
+const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
 
 interface Draft {
   name: string;
   group: string;
-  answers: (number | null)[];
+  answers: Answer[];
   /** Momento en que pulsó «Empezar» (ms). */
   startedAt: number;
   /** Resultado, si ya lo envió desde este dispositivo. */
-  done?: Done;
+  done?: AttemptView;
 }
-const draftKey = (code: string) => `korrige-quiz-${code}`;
-function readDraft(code: string, n: number): Draft | null {
+const draftKey = (code: string, pin: string) => `korrige-quiz-${code}${pin ? `-${pin}` : ''}`;
+function readDraft(code: string, pin: string, n: number): Draft | null {
   try {
-    const d = JSON.parse(localStorage.getItem(draftKey(code)) ?? 'null') as Draft | null;
+    const d = JSON.parse(localStorage.getItem(draftKey(code, pin)) ?? 'null') as Draft | null;
     return d && Array.isArray(d.answers) && d.answers.length === n ? d : null;
   } catch {
     return null;
   }
 }
-function writeDraft(code: string, d: Draft) {
+function writeDraft(code: string, pin: string, d: Draft | null) {
   try {
-    localStorage.setItem(draftKey(code), JSON.stringify(d));
+    if (d) localStorage.setItem(draftKey(code, pin), JSON.stringify(d));
+    else localStorage.removeItem(draftKey(code, pin));
   } catch {
     /* sin almacenamiento: se pierde el borrador si recarga, nada más */
   }
 }
 
-function Result({ quiz, draft, t }: { quiz: Open; draft: Draft; t: T }) {
-  const r = draft.done!;
-  const tone = r.score >= 5 ? 'text-emerald-700' : 'text-red-700';
+/** Valoración de la IA de un caso de desarrollo. */
+function Feedback({ g, t }: { g: Grading; t: T }) {
+  return (
+    <div className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700" data-testid="quiz-feedback">
+      <p>
+        <span className="label-mono text-slate-500">{t.caseMark}</span>{' '}
+        <b className={`text-lg ${g.nota >= 5 ? 'text-emerald-700' : 'text-red-700'}`}>{comma(g.nota)}</b> <span className="text-slate-500">/ 10</span>
+      </p>
+      <p>
+        <b>{t.summary}:</b> {g.resumen}
+      </p>
+      {g.criterios.length > 0 && (
+        <div>
+          <b>{t.criteria}</b>
+          <ul className="mt-1 space-y-1">
+            {g.criterios.map((c, i) => (
+              <li key={i}>
+                <span className="font-medium">
+                  {c.criterio} — {comma(c.puntos)} / {comma(c.puntos_max)}
+                </span>
+                <span className="block text-slate-600">{c.comentario}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {g.aciertos.length > 0 && (
+        <div>
+          <b className="text-emerald-800">{t.good}</b>
+          <ul className="mt-1 list-disc pl-5">
+            {g.aciertos.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {g.errores.length > 0 && (
+        <div>
+          <b className="text-red-800">{t.errors}</b>
+          <ul className="mt-1 list-disc pl-5">
+            {g.errores.map((x, i) => (
+              <li key={i}>
+                {x.descripcion}
+                {x.fundamento && <span className="block text-slate-600">{x.fundamento}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {g.recomendaciones.length > 0 && (
+        <div>
+          <b>{t.advice}</b>
+          <ul className="mt-1 list-disc pl-5">
+            {g.recomendaciones.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Resultado de un intento. Si faltan casos por corregir, pide la corrección y espera. */
+function Result({ questions, result, onUpdate, t }: { questions: PublicQuestion[]; result: AttemptView; onUpdate: (r: AttemptView) => void; t: T }) {
+  const [grading, setGrading] = useState(false);
+  const [later, setLater] = useState(false);
+  const running = useRef(false);
+  const grade = useCallback(async () => {
+    if (running.current) return;
+    running.current = true;
+    setGrading(true);
+    setLater(false);
+    try {
+      let r = await gradeAttempt(result.attempt_id, result.token);
+      // otra pestaña (o el profesor) ya lo está corrigiendo: se espera y se consulta
+      for (let i = 0; !r.ok && r.error === 'grading_in_progress' && i < 12; i++) {
+        await new Promise((ok) => setTimeout(ok, 10_000));
+        const v = await fetchAttempt(result.attempt_id, result.token);
+        if (v.status === 'ok' && !v.pending) r = { ok: true, result: v };
+      }
+      if (r.ok) onUpdate(r.result);
+      else setLater(true);
+    } catch {
+      setLater(true);
+    } finally {
+      running.current = false;
+      setGrading(false);
+    }
+  }, [result.attempt_id, result.token, onUpdate]);
+  useEffect(() => {
+    if (result.pending) void grade();
+    // solo al montar o al cambiar de intento
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result.attempt_id]);
+
+  const nCases = questions.filter(isCase).length;
+  const tone = result.pending ? 'text-slate-500' : result.score >= 5 ? 'text-emerald-700' : 'text-red-700';
   return (
     <div data-testid="quiz-result">
       <div className="card p-6 text-center">
         <p className="label-mono text-slate-500">{t.sent}</p>
-        <p className="mt-1 text-sm text-slate-600">{draft.name}</p>
-        <p className="mt-4 text-sm text-slate-600">{t.score}</p>
-        <p className={`display text-6xl ${tone}`}>
-          {String(r.score).replace('.', ',')} <span className="text-lg text-slate-500">/ 10</span>
-        </p>
-        <p className="mt-3 text-sm text-slate-700">
-          {t.right}: <b>{r.n_correct}</b> · {t.wrong}: <b>{r.n_wrong}</b> · {t.blank}: <b>{r.n_blank}</b>
-        </p>
-        <p className="mt-2 text-xs text-slate-500">{r.review ? t.official : t.noReview}</p>
+        <p className="mt-1 text-sm text-slate-600">{result.name}</p>
+        {result.pending ? (
+          <div className="mt-4" data-testid="quiz-pending">
+            {grading ? <Spinner label={t.grading} /> : <p className="text-sm text-slate-700">{later ? t.gradeLater : t.provisional}</p>}
+            {!grading && (
+              <button className="btn mt-3" onClick={() => void grade()}>
+                {t.retry}
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <p className="mt-4 text-sm text-slate-600">{t.score}</p>
+            <p className={`display text-6xl ${tone}`} data-testid="quiz-score">
+              {comma(result.score)} <span className="text-lg text-slate-500">/ 10</span>
+            </p>
+          </>
+        )}
+        {result.total > 0 && (
+          <p className="mt-3 text-sm text-slate-700">
+            {nCases > 0 && result.test_score !== null && (
+              <>
+                {t.testPart}: <b>{comma(result.test_score)}</b> ·{' '}
+              </>
+            )}
+            {t.right}: <b>{result.n_correct}</b> · {t.wrong}: <b>{result.n_wrong}</b> · {t.blank}: <b>{result.n_blank}</b>
+          </p>
+        )}
+        <p className="mt-2 text-xs text-slate-500">{result.review ? t.official : t.noReview}</p>
       </div>
-      {r.review && (
+      {result.review && (
         <section className="mt-6">
           <h2 className="text-lg font-semibold">{t.review}</h2>
           <ol className="mt-3 space-y-4">
-            {quiz.questions.map((q, i) => {
-              const mine = draft.answers[i];
-              const ok = r.review![i].correcta;
+            {questions.map((q, i) => {
+              const rv = result.review![i];
+              const mine = result.answers[i];
+              if (rv.tipo === 'desarrollo')
+                return (
+                  <li key={i} className="card p-4">
+                    <p className="whitespace-pre-line font-medium text-ink">
+                      {i + 1}. {q.intro.split('\n')[0]}
+                    </p>
+                    <details className="mt-2 text-sm">
+                      <summary className="cursor-pointer text-brand-800">{t.yourAnswer}</summary>
+                      <p className="mt-2 whitespace-pre-line text-slate-700">{typeof mine === 'string' && mine ? mine : t.noAnswer}</p>
+                    </details>
+                    {rv.grading ? <Feedback g={rv.grading} t={t} /> : !result.pending && <p className="mt-2 text-sm font-medium text-amber-800">{t.noAnswer}</p>}
+                  </li>
+                );
+              const ok = rv.correcta;
               return (
                 <li key={i} className="card p-4">
                   <p className="font-medium text-ink">
@@ -221,12 +429,12 @@ function Result({ quiz, draft, t }: { quiz: Open; draft: Draft; t: T }) {
                     ))}
                   </ul>
                   {mine === null && <p className="mt-2 text-xs font-medium text-amber-800">{t.notAnswered}</p>}
-                  {r.review![i].fundamento && (
+                  {rv.fundamento && (
                     <p className="mt-2 text-sm text-slate-700">
-                      <b>{t.basis}:</b> {r.review![i].fundamento}
+                      <b>{t.basis}:</b> {rv.fundamento}
                     </p>
                   )}
-                  {r.review![i].explicacion && <p className="mt-1 text-sm text-slate-600">{r.review![i].explicacion}</p>}
+                  {rv.explicacion && <p className="mt-1 text-sm text-slate-600">{rv.explicacion}</p>}
                 </li>
               );
             })}
@@ -237,22 +445,27 @@ function Result({ quiz, draft, t }: { quiz: Open; draft: Draft; t: T }) {
   );
 }
 
-function Exam({ code, quiz, t }: { code: string; quiz: Open; t: T }) {
+function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t: T }) {
   const n = quiz.questions.length;
-  const [draft, setDraft] = useState<Draft | null>(() => readDraft(code, n));
+  const nCases = quiz.questions.filter(isCase).length;
+  const nTest = n - nCases;
+  const [draft, setDraft] = useState<Draft | null>(() => readDraft(code, pin, n));
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  /** Viendo el último intento guardado en el servidor (alumno de la lista, desde otro dispositivo). */
+  const [showLast, setShowLast] = useState(false);
+  const [last, setLast] = useState(quiz.last);
   const sending = useRef(false);
 
   const save = useCallback(
-    (d: Draft) => {
+    (d: Draft | null) => {
       setDraft(d);
-      writeDraft(code, d);
+      writeDraft(code, pin, d);
     },
-    [code],
+    [code, pin],
   );
   const running = !!draft && !draft.done;
   const deadline = draft && quiz.minutes ? draft.startedAt + quiz.minutes * 60_000 : null;
@@ -265,11 +478,11 @@ function Exam({ code, quiz, t }: { code: string; quiz: Open; t: T }) {
       setBusy(true);
       setError('');
       try {
-        const r = await submitQuiz(code, d.name, d.group, d.answers);
+        const r = await submitQuiz(code, pin, d.name, d.group, d.answers);
         if (r.status === 'ok') {
           save({ ...d, done: r });
           window.scrollTo({ top: 0 });
-        } else setError(r.status === 'closed' ? t.closed : r.status === 'full' ? t.full : r.status === 'not_found' ? t.notFound : t.error);
+        } else setError(r.status === 'closed' ? t.closed : r.status === 'full' ? t.full : r.status === 'no_attempts' ? t.noAttempts : r.status === 'bad_pin' ? t.pinBad : r.status === 'not_found' ? t.notFound : t.error);
       } catch {
         setError(t.error);
       } finally {
@@ -277,7 +490,7 @@ function Exam({ code, quiz, t }: { code: string; quiz: Open; t: T }) {
         setBusy(false);
       }
     },
-    [code, save, t],
+    [code, pin, save, t],
   );
 
   useEffect(() => {
@@ -290,39 +503,81 @@ function Exam({ code, quiz, t }: { code: string; quiz: Open; t: T }) {
     if (running && draft && secondsLeft !== null && secondsLeft <= 0 && !error) void send(draft);
   }, [running, draft, secondsLeft, send, error]);
 
-  if (draft?.done) return <Result quiz={quiz} draft={draft} t={t} />;
+  const used = quiz.attempts_used + (draft?.done && draft.done.attempt_id !== quiz.last?.attempt_id ? 1 : 0);
+  const canRetry = quiz.access === 'roster' && (quiz.max_attempts === null || used < quiz.max_attempts);
+
+  if (draft?.done)
+    return (
+      <>
+        <Result questions={quiz.questions} result={draft.done} onUpdate={(r) => save({ ...draft, done: r })} t={t} />
+        {canRetry && !draft.done.pending && (
+          <button className="btn mt-6" onClick={() => save(null)}>
+            {t.start} ({t.attempt(used + 1, quiz.max_attempts ?? used + 1)})
+          </button>
+        )}
+      </>
+    );
+  if (showLast && last)
+    return (
+      <>
+        <button className="btn btn-sm mb-4" onClick={() => setShowLast(false)}>
+          ←
+        </button>
+        <Result questions={quiz.questions} result={last} onUpdate={setLast} t={t} />
+      </>
+    );
 
   if (!draft) {
+    const who = quiz.student?.name ?? name.trim();
     const start = (e: FormEvent) => {
       e.preventDefault();
-      if (!name.trim()) return;
+      if (!who) return;
       setNow(Date.now());
-      save({ name: name.trim(), group: group.trim(), answers: Array(n).fill(null), startedAt: Date.now() });
+      save({ name: who, group: quiz.student?.group ?? group.trim(), answers: Array(n).fill(null), startedAt: Date.now() });
     };
     return (
       <form onSubmit={start} className="card max-w-xl space-y-4 p-6" data-testid="quiz-start">
+        {quiz.student && (
+          <p className="text-base font-semibold text-ink">
+            {t.hello(quiz.student.name)} {quiz.max_attempts !== null && <span className="text-sm font-normal text-slate-600">{t.attempt(quiz.attempts_used + 1, quiz.max_attempts)}</span>}
+          </p>
+        )}
         <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
-          <li>{t.info(n)}</li>
+          {nTest > 0 && <li>{nCases ? t.mixed(nTest) : t.info(nTest)}</li>}
+          {nCases > 0 && <li>{t.cases(nCases)}</li>}
+          {nCases > 0 && nTest > 0 && <li>{t.weight(Math.round(quiz.case_weight * 100))}</li>}
           <li>{quiz.minutes ? t.time(quiz.minutes) : t.noTime}</li>
-          <li>{quiz.penalty > 0 ? t.penalty(fraction(quiz.penalty)) : t.noPenalty}</li>
+          {nTest > 0 && <li>{quiz.penalty > 0 ? t.penalty(fraction(quiz.penalty)) : t.noPenalty}</li>}
         </ul>
-        <label className="block">
-          <span className="label">{t.name}</span>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus autoComplete="name" />
-          <span className="mt-1 block text-xs text-slate-500">{t.nameHelp}</span>
-        </label>
-        <label className="block">
-          <span className="label">{t.group}</span>
-          <input className="input" value={group} onChange={(e) => setGroup(e.target.value)} maxLength={80} />
-        </label>
-        <button className="btn-primary">{t.start}</button>
+        {!quiz.student && (
+          <>
+            <label className="block">
+              <span className="label">{t.name}</span>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus autoComplete="name" />
+              <span className="mt-1 block text-xs text-slate-500">{t.nameHelp}</span>
+            </label>
+            <label className="block">
+              <span className="label">{t.group}</span>
+              <input className="input" value={group} onChange={(e) => setGroup(e.target.value)} maxLength={80} />
+            </label>
+          </>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary">{t.start}</button>
+          {last && (
+            <button type="button" className="btn" onClick={() => setShowLast(true)}>
+              {t.lastResult}
+            </button>
+          )}
+        </div>
         <p className="text-xs text-slate-500">{t.privacy}</p>
       </form>
     );
   }
 
-  const answered = draft.answers.filter((a) => a !== null).length;
-  const pick = (i: number, v: number | null) => save({ ...draft, answers: draft.answers.map((a, k) => (k === i ? v : a)) });
+  const filled = (a: Answer) => (typeof a === 'string' ? a.trim().length > 0 : a !== null);
+  const answered = draft.answers.filter(filled).length;
+  const pick = (i: number, v: Answer) => save({ ...draft, answers: draft.answers.map((a, k) => (k === i ? v : a)) });
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!confirm(answered < n ? t.confirmBlank(n - answered) : t.confirm)) return;
@@ -348,24 +603,34 @@ function Exam({ code, quiz, t }: { code: string; quiz: Open; t: T }) {
               <legend className="sr-only">
                 {t.question} {i + 1}
               </legend>
-              <p className="font-medium text-ink">
-                {i + 1}. {q.enunciado}
+              <p className="whitespace-pre-line font-medium text-ink">
+                {isCase(q) ? q.enunciado : `${i + 1}. ${q.enunciado}`}
               </p>
-              <div className="mt-3 space-y-1.5">
-                {q.opciones.map((o, j) => (
-                  <label key={j} className={`flex cursor-pointer gap-3 rounded-lg border px-3 py-2 text-sm ${draft.answers[i] === j ? 'border-brand-600 bg-brand-50 text-ink' : 'border-slate-200 text-slate-700 hover:border-slate-400'}`}>
-                    <input type="radio" className="mt-0.5" name={`q${i}`} checked={draft.answers[i] === j} onChange={() => pick(i, j)} />
-                    <span>
-                      <span className="mr-1 font-mono">{LETTERS[j].toLowerCase()})</span>
-                      {o}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              {draft.answers[i] !== null && (
-                <button type="button" className="mt-2 text-xs text-slate-500 underline" onClick={() => pick(i, null)}>
-                  {t.clear}
-                </button>
+              {isCase(q) ? (
+                <label className="mt-3 block">
+                  <span className="label">{t.yourAnswer}</span>
+                  <textarea className="input min-h-[14rem]" data-testid={`quiz-case-${i}`} value={typeof draft.answers[i] === 'string' ? (draft.answers[i] as string) : ''} onChange={(e) => pick(i, e.target.value)} maxLength={20000} placeholder={t.write} />
+                  <span className="mt-1 block text-xs text-slate-500">{t.chars(typeof draft.answers[i] === 'string' ? (draft.answers[i] as string).length : 0)}</span>
+                </label>
+              ) : (
+                <>
+                  <div className="mt-3 space-y-1.5">
+                    {q.opciones.map((o, j) => (
+                      <label key={j} className={`flex cursor-pointer gap-3 rounded-lg border px-3 py-2 text-sm ${draft.answers[i] === j ? 'border-brand-600 bg-brand-50 text-ink' : 'border-slate-200 text-slate-700 hover:border-slate-400'}`}>
+                        <input type="radio" className="mt-0.5" name={`q${i}`} checked={draft.answers[i] === j} onChange={() => pick(i, j)} />
+                        <span>
+                          <span className="mr-1 font-mono">{LETTERS[j].toLowerCase()})</span>
+                          {o}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  {draft.answers[i] !== null && (
+                    <button type="button" className="mt-2 text-xs text-slate-500 underline" onClick={() => pick(i, null)}>
+                      {t.clear}
+                    </button>
+                  )}
+                </>
               )}
             </fieldset>
           </li>
@@ -382,10 +647,12 @@ function Exam({ code, quiz, t }: { code: string; quiz: Open; t: T }) {
 }
 
 export default function QuizPage() {
-  const { code: urlCode } = useParams();
+  const { code: urlCode, pin: urlPin } = useParams();
   const nav = useNavigate();
   const code = cleanQuizCode(urlCode ?? '');
+  const pin = cleanPin(urlPin ?? '');
   const [typed, setTyped] = useState('');
+  const [typedPin, setTypedPin] = useState('');
   const [data, setData] = useState<PublicQuiz | null>(null);
   const [error, setError] = useState('');
   const [locale, setLocale] = useState<Locale>(detectLocale);
@@ -396,17 +663,35 @@ export default function QuizPage() {
     let alive = true;
     setData(null);
     setError('');
-    fetchQuiz(code)
+    fetchQuiz(code, pin)
       .then((d) => alive && setData(d))
       .catch(() => alive && setError(STR[detectLocale()].error));
     return () => {
       alive = false;
     };
-  }, [code]);
+  }, [code, pin]);
   const title = useMemo(() => (data && data.status !== 'not_found' ? data.title : t.enterTitle), [data, t]);
   useEffect(() => {
     document.title = `${title} · Korrige`;
   }, [title]);
+  const org = data && 'org' in data ? data.org : '';
+  const pinForm = (
+    <form
+      className="card max-w-xl space-y-3 p-6"
+      data-testid="quiz-pin"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (cleanPin(typedPin).length === 6) nav(`/e/${code}/${cleanPin(typedPin)}`);
+      }}
+    >
+      <label className="block">
+        <span className="label">{t.pinTitle}</span>
+        <input className="input w-44 font-mono uppercase tracking-widest" value={typedPin} onChange={(e) => setTypedPin(cleanPin(e.target.value))} maxLength={6} autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="ABC234" />
+        <span className="mt-1 block text-xs text-slate-500">{t.pinHelp}</span>
+      </label>
+      <button className="btn-primary">{t.go}</button>
+    </form>
+  );
 
   return (
     <div className="min-h-screen bg-bone-100">
@@ -435,7 +720,7 @@ export default function QuizPage() {
       </header>
       <main className="mx-auto max-w-3xl px-4 py-8">
         <h1 className="text-2xl font-semibold">{title}</h1>
-        {data?.status === 'open' && <p className="mt-1 text-sm text-slate-600">{data.org}</p>}
+        {org && <p className="mt-1 text-sm text-slate-600">{org}</p>}
         <div className="mt-5">
           <ErrorBox error={error} />
           {!code ? (
@@ -459,12 +744,24 @@ export default function QuizPage() {
             <div className="card p-5 text-sm text-slate-700" data-testid="quiz-not-found">
               <b>{t.notFound}</b> {t.notFoundHelp}
             </div>
-          ) : data.status === 'closed' ? (
-            <div className="card p-5 text-sm text-slate-700" data-testid="quiz-closed">
-              {t.closed}
+          ) : data.status === 'need_pin' ? (
+            pinForm
+          ) : data.status === 'bad_pin' ? (
+            <div className="space-y-4">
+              <div className="card p-5 text-sm text-red-800" data-testid="quiz-bad-pin">
+                {t.pinBad}
+              </div>
+              {pinForm}
             </div>
+          ) : data.status === 'open' ? (
+            <Exam key={`${code}-${pin}`} code={code} pin={pin} quiz={data} t={t} />
           ) : (
-            <Exam key={code} code={code} quiz={data} t={t} />
+            <div className="space-y-5">
+              <div className="card p-5 text-sm text-slate-700" data-testid={data.status === 'closed' ? 'quiz-closed' : 'quiz-no-attempts'}>
+                {data.status === 'closed' ? t.closed : t.noAttempts}
+              </div>
+              {data.last && data.questions && <Result questions={data.questions} result={data.last} onUpdate={(r) => setData({ ...data, last: r })} t={t} />}
+            </div>
           )}
         </div>
         <p className="mt-10 text-xs text-slate-400">{t.about}</p>

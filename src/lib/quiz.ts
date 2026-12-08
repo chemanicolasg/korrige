@@ -3,11 +3,13 @@
  * los contestan en korrige.es/e/CÓDIGO sin crear cuenta.
  */
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../config';
-import type { AiItem, CheckedQuestion, SupuestoItem } from './ai';
+import type { AiItem, CaseItem, CheckedQuestion, Grading, SupuestoItem } from './ai';
 
 /** Pregunta tal como se guarda en el examen (con la respuesta). */
 export interface QuizQuestion {
-  /** Texto que se muestra antes de la pregunta: el planteamiento de un supuesto o de una situación. */
+  /** 'desarrollo': el alumno escribe la respuesta y la corrige la IA. Sin valor = tipo test. */
+  tipo?: 'test' | 'desarrollo';
+  /** Texto que se muestra antes de la pregunta: el planteamiento de un supuesto, de una situación o de un caso. */
   intro: string;
   enunciado: string;
   opciones: string[];
@@ -15,6 +17,21 @@ export interface QuizQuestion {
   fundamento: string;
   explicacion: string;
   tema: string;
+  /** Solo en desarrollo: solución de referencia y criterios de corrección (no se envían al alumno). */
+  solucion?: string;
+  criterios?: string;
+}
+export const isCase = (q: { tipo?: string }) => q.tipo === 'desarrollo';
+export type Answer = number | string | null;
+
+/** Alumno de la lista de la organización, con su código personal. */
+export interface Student {
+  id: string;
+  org_id: string;
+  name: string;
+  group_label: string;
+  pin: string;
+  created_at: string;
 }
 export interface Quiz {
   id: string;
@@ -26,15 +43,30 @@ export interface Quiz {
   show_results: boolean;
   penalty: number;
   minutes: number | null;
+  /** 'open': cualquiera con el enlace; 'roster': solo alumnos de la lista, con su código. */
+  access: 'open' | 'roster';
+  group_filter: string;
+  max_attempts: number | null;
+  case_weight: number;
   questions: QuizQuestion[];
   created_at: string;
+}
+export interface CaseGrade {
+  /** Posición de la pregunta en el examen. */
+  q: number;
+  nota: number;
+  payload: Grading | null;
 }
 export interface QuizAttempt {
   id: string;
   quiz_id: string;
+  student_id: string | null;
   student_label: string;
   group_label: string;
-  answers: (number | null)[];
+  answers: Answer[];
+  status: 'pendiente' | 'corrigiendo' | 'corregido';
+  test_score: number | null;
+  cases: CaseGrade[];
   n_correct: number;
   n_wrong: number;
   n_blank: number;
@@ -42,24 +74,62 @@ export interface QuizAttempt {
   submitted_at: string;
 }
 
+/** Resultado de un intento, tal como lo ve el alumno. */
+export interface AttemptView {
+  status: 'ok';
+  attempt_id: string;
+  token: string;
+  name: string;
+  /** Faltan casos de desarrollo por corregir. */
+  pending: boolean;
+  score: number;
+  test_score: number | null;
+  n_correct: number;
+  n_wrong: number;
+  n_blank: number;
+  total: number;
+  submitted_at: string;
+  answers: Answer[];
+  review: ({ tipo: 'test'; correcta: number; fundamento: string; explicacion: string } | { tipo: 'desarrollo'; grading: Grading | null })[] | null;
+}
+export interface PublicQuestion {
+  tipo: 'test' | 'desarrollo';
+  intro: string;
+  enunciado: string;
+  opciones: string[];
+}
+interface QuizInfo {
+  title: string;
+  org: string;
+  access: 'open' | 'roster';
+  student: { name: string; group: string } | null;
+  attempts_used: number;
+  max_attempts: number | null;
+  /** Último intento del alumno identificado (solo con lista de alumnos). */
+  last: AttemptView | null;
+  minutes: number | null;
+  penalty: number;
+  show_results: boolean;
+  case_weight: number;
+}
 /** Lo que recibe la página del alumno. */
 export type PublicQuiz =
   | { status: 'not_found' }
-  | { status: 'closed'; title: string }
-  | { status: 'open'; title: string; org: string; minutes: number | null; penalty: number; show_results: boolean; questions: { intro: string; enunciado: string; opciones: string[] }[] };
-export type QuizResult =
-  | { status: 'not_found' | 'full' }
-  | { status: 'closed'; title: string }
-  | { status: 'invalid'; error: string }
-  | { status: 'ok'; score: number; n_correct: number; n_wrong: number; n_blank: number; total: number; review: { correcta: number; fundamento: string; explicacion: string }[] | null };
+  | { status: 'need_pin'; title: string; org: string }
+  | { status: 'bad_pin'; title: string }
+  | (QuizInfo & { status: 'closed' | 'no_attempts'; questions?: PublicQuestion[] })
+  | (QuizInfo & { status: 'open'; questions: PublicQuestion[] });
+export type QuizResult = { status: 'not_found' | 'full' | 'no_attempts' } | { status: 'closed' | 'bad_pin'; title: string } | { status: 'invalid'; error: string } | AttemptView;
 
 export const MAX_QUIZ_QUESTIONS = 100;
+export const MAX_QUIZ_CASES = 5;
 export const cleanQuizCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-export const quizUrl = (code: string) => `${typeof location === 'undefined' ? 'https://korrige.es' : location.origin}/e/${code}`;
+export const cleanPin = (pin: string) => pin.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+export const quizUrl = (code: string, pin = '') => `${typeof location === 'undefined' ? 'https://korrige.es' : location.origin}/e/${code}${pin ? `/${pin}` : ''}`;
 
-/** Elementos del banco que sirven para un examen en línea (los de desarrollo no). */
-export const isQuizItem = (it: AiItem) => it.kind === 'test' || it.kind === 'supuesto';
-export const itemQuestionCount = (it: AiItem) => (it.kind === 'supuesto' ? (it.payload as SupuestoItem).situaciones.reduce((n, s) => n + s.preguntas.length, 0) : it.kind === 'test' ? 1 : 0);
+/** Todo lo del banco sirve para un examen en línea: tipo test, supuestos y casos de desarrollo. */
+export const isQuizItem = (it: AiItem) => it.kind === 'test' || it.kind === 'supuesto' || it.kind === 'caso';
+export const itemQuestionCount = (it: AiItem) => (it.kind === 'supuesto' ? (it.payload as SupuestoItem).situaciones.reduce((n, s) => n + s.preguntas.length, 0) : 1);
 
 /** Convierte lo elegido del banco en la lista de preguntas del examen, en ese orden. */
 export function quizQuestions(items: AiItem[]): QuizQuestion[] {
@@ -75,6 +145,21 @@ export function quizQuestions(items: AiItem[]): QuizQuestion[] {
   const out: QuizQuestion[] = [];
   for (const it of items) {
     if (it.kind === 'test') out.push(one(it.payload as CheckedQuestion, ''));
+    else if (it.kind === 'caso') {
+      const c = it.payload as CaseItem;
+      out.push({
+        tipo: 'desarrollo',
+        intro: [c.titulo, c.enunciado].filter(Boolean).join('\n\n'),
+        enunciado: c.preguntas.map((p, i) => `${i + 1}. ${p}`).join('\n'),
+        opciones: [],
+        correcta: -1,
+        fundamento: (c.fundamentos ?? []).join('; '),
+        explicacion: '',
+        tema: c.tema ?? '',
+        solucion: c.solucion,
+        criterios: c.criterios.map((k) => `- ${k.criterio} (${k.puntos} puntos)`).join('\n'),
+      });
+    }
     else if (it.kind === 'supuesto') {
       const s = it.payload as SupuestoItem;
       s.situaciones.forEach((sit, i) =>
@@ -108,12 +193,13 @@ export interface QuizStats {
 
 export function quizStats(quiz: Quiz, attempts: QuizAttempt[]): QuizStats {
   const questions = quiz.questions.map((q, i) => {
+    if (isCase(q)) return { correct: 0, wrong: 0, blank: 0, pct: 0, topWrong: null };
     let correct = 0;
     let wrong = 0;
     let blank = 0;
     const picks = new Map<number, number>();
     for (const a of attempts) {
-      const v = a.answers[i];
+      const v = a.answers[i] as number | null;
       if (v === null || v === undefined) blank++;
       else if (v === q.correcta) correct++;
       else {
@@ -126,6 +212,7 @@ export function quizStats(quiz: Quiz, attempts: QuizAttempt[]): QuizStats {
   });
   const byTopic = new Map<string, { questions: number; correct: number }>();
   quiz.questions.forEach((q, i) => {
+    if (isCase(q)) return;
     const key = q.tema.trim() || '—';
     const t = byTopic.get(key) ?? { questions: 0, correct: 0 };
     t.questions++;
@@ -149,8 +236,8 @@ export function attemptsCsv(quiz: Quiz, attempts: QuizAttempt[]): string {
     return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const letters = 'ABCDE';
-  const head = ['Alumno', 'Grupo', 'Nota', 'Aciertos', 'Errores', 'En blanco', 'Fecha', ...quiz.questions.map((_, i) => `P${i + 1}`)];
-  const rows = attempts.map((a) => [a.student_label, a.group_label, String(a.score).replace('.', ','), a.n_correct, a.n_wrong, a.n_blank, a.submitted_at.slice(0, 16).replace('T', ' '), ...quiz.questions.map((_, i) => (a.answers[i] === null || a.answers[i] === undefined ? '' : letters[a.answers[i] as number]))]);
+  const head = ['Alumno', 'Grupo', 'Nota', 'Aciertos', 'Errores', 'En blanco', 'Fecha', ...quiz.questions.map((q, i) => (isCase(q) ? `Caso ${i + 1}` : `P${i + 1}`))];
+  const rows = attempts.map((a) => [a.student_label, a.group_label, String(a.score).replace('.', ','), a.n_correct, a.n_wrong, a.n_blank, a.submitted_at.slice(0, 16).replace('T', ' '), ...quiz.questions.map((q, i) => (isCase(q) ? (a.cases?.find((c) => c.q === i)?.nota ?? '').toString().replace('.', ',') : a.answers[i] === null || a.answers[i] === undefined ? '' : letters[a.answers[i] as number]))]);
   return [head, ...rows].map((r) => r.map(cell).join(';')).join('\n');
 }
 
@@ -164,5 +251,31 @@ async function publicRpc<T>(fn: string, body: Record<string, unknown>): Promise<
   if (!res.ok) throw new Error('network');
   return (await res.json()) as T;
 }
-export const fetchQuiz = (code: string) => (cleanQuizCode(code).length === 8 ? publicRpc<PublicQuiz>('quiz_public', { p_code: cleanQuizCode(code) }) : Promise.resolve<PublicQuiz>({ status: 'not_found' }));
-export const submitQuiz = (code: string, name: string, group: string, answers: (number | null)[]) => publicRpc<QuizResult>('quiz_submit', { p_code: cleanQuizCode(code), p_name: name, p_group: group, p_answers: answers });
+export const fetchQuiz = (code: string, pin = '') => (cleanQuizCode(code).length === 8 ? publicRpc<PublicQuiz>('quiz_public', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin) || null }) : Promise.resolve<PublicQuiz>({ status: 'not_found' }));
+export const submitQuiz = (code: string, pin: string, name: string, group: string, answers: Answer[]) => publicRpc<QuizResult>('quiz_submit', { p_code: cleanQuizCode(code), p_name: name, p_group: group, p_answers: answers, p_pin: cleanPin(pin) || null });
+export const fetchAttempt = (attemptId: string, token: string) => publicRpc<AttemptView | { status: 'not_found' }>('quiz_attempt', { p_attempt: attemptId, p_token: token });
+
+/** Pide la corrección con IA de los casos de un intento. Devuelve el intento ya corregido, o el código de error. */
+export async function gradeAttempt(attemptId: string, token: string): Promise<{ ok: true; result: AttemptView } | { ok: false; error: string }> {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/quiz-grade`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ attempt_id: attemptId, token }),
+  });
+  const body = (await res.json().catch(() => null)) as { ok?: boolean; result?: AttemptView; error?: string } | null;
+  return body?.ok && body.result ? { ok: true, result: body.result } : { ok: false, error: body?.error ?? 'network' };
+}
+
+/** Lee una lista pegada: una línea por alumno, «Nombre» o «Nombre; Grupo» (también con tabulador o coma). */
+export function parseRoster(text: string): { name: string; group_label: string }[] {
+  const seen = new Set<string>();
+  const out: { name: string; group_label: string }[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const [name = '', group = ''] = line.split(/[;\t]|,(?=[^,]*$)/).map((x) => x.trim());
+    const key = `${name.toLowerCase()}|${group.toLowerCase()}`;
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name: name.slice(0, 80), group_label: group.slice(0, 80) });
+  }
+  return out;
+}

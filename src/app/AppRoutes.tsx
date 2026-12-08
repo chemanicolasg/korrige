@@ -62,6 +62,7 @@ export default function AppRoutes() {
         {/* pública, sin sesión: el alumno contesta un examen en línea */}
         <Route path="/e" element={<QuizPage />} />
         <Route path="/e/:code" element={<QuizPage />} />
+        <Route path="/e/:code/:pin" element={<QuizPage />} />
         <Route path="/dev/omr" element={<DevOmr />} />
         <Route path="*" element={<Private />} />
       </Routes>

@@ -526,17 +526,17 @@ describe("exámenes en línea", () => {
   };
   it("aplana el banco: el planteamiento va delante de la primera pregunta de cada situación", async () => {
     const { quizQuestions, itemQuestionCount, isQuizItem } = await import("../src/lib/quiz");
-    const items = [item("1", "test", q("T1", 3, "Silencio")), item("2", "supuesto", supuesto), item("3", "caso", {})];
-    expect(items.map(isQuizItem)).toEqual([true, true, false]);
+    const items = [item("1", "test", q("T1", 3, "Silencio")), item("2", "supuesto", supuesto), item("3", "caso", { titulo: "C", enunciado: "E", preguntas: ["¿?"], solucion: "S", criterios: [], fundamentos: [], tema: "" })];
+    expect(items.map(isQuizItem)).toEqual([true, true, true]);
     expect(itemQuestionCount(items[1])).toBe(3);
     const qs = quizQuestions(items);
-    expect(qs.map((x) => x.enunciado)).toEqual(["T1", "S1a", "S1b", "S2a"]);
+    expect(qs.map((x) => x.enunciado)).toEqual(["T1", "S1a", "S1b", "S2a", "1. ¿?"]);
     expect(qs[0].intro).toBe("");
     expect(qs[1].intro).toBe("Beca\n\nLa señora Alicia trabaja en el registro.\n\nSituación 1\nLlega una solicitud.");
     expect(qs[2].intro).toBe("");
     expect(qs[3].intro).toBe("Situación 2\nFalta un documento.");
     // una pregunta sin tema hereda el del supuesto
-    expect(qs.map((x) => x.tema)).toEqual(["Silencio", "Procedimiento", "Plazos", "Procedimiento"]);
+    expect(qs.map((x) => x.tema)).toEqual(["Silencio", "Procedimiento", "Plazos", "Procedimiento", ""]);
   });
   it("calcula la nota con penalización y nunca baja de cero", async () => {
     const { quizScore } = await import("../src/lib/quiz");
@@ -548,14 +548,14 @@ describe("exámenes en línea", () => {
   it("resume los intentos por pregunta y por tema, y exporta a CSV", async () => {
     const { quizStats, attemptsCsv } = await import("../src/lib/quiz");
     const quiz = {
-      id: "z", org_id: ORG, folder_id: null, title: "Simulacro", code: "ABCD2345", open: true, show_results: true, penalty: 0, minutes: null, created_at: "",
+      id: "z", org_id: ORG, folder_id: null, title: "Simulacro", code: "ABCD2345", open: true, show_results: true, penalty: 0, minutes: null, access: "open" as const, group_filter: "", max_attempts: null, case_weight: 0.5, created_at: "",
       questions: [
         { ...q("P1", 0, "Plazos"), intro: "" },
         { ...q("P2", 1, "Plazos"), intro: "" },
         { ...q("P3", 2, "Silencio"), intro: "" },
       ],
     };
-    const att = (name: string, answers: (number | null)[], score: number) => ({ id: name, quiz_id: "z", student_label: name, group_label: "Tarde", answers, n_correct: 0, n_wrong: 0, n_blank: 0, score, submitted_at: "2026-12-08T10:00:00Z" });
+    const att = (name: string, answers: (number | null)[], score: number) => ({ id: name, quiz_id: "z", student_label: name, group_label: "Tarde", answers, student_id: null, status: "corregido" as const, test_score: score, cases: [], n_correct: 0, n_wrong: 0, n_blank: 0, score, submitted_at: "2026-12-08T10:00:00Z" });
     const s = quizStats(quiz, [att("Ana; García", [0, 3, 2], 6.67), att("Luis", [0, 3, null], 3.33)]);
     expect(s.n).toBe(2);
     expect(s.avg).toBe(5);
@@ -569,5 +569,50 @@ describe("exámenes en línea", () => {
     const csv = attemptsCsv(quiz, [att("Ana; García", [0, 3, null], 6.67)]).split("\n");
     expect(csv[0]).toBe("Alumno;Grupo;Nota;Aciertos;Errores;En blanco;Fecha;P1;P2;P3");
     expect(csv[1]).toBe('"Ana; García";Tarde;6,67;0;0;0;2026-12-08 10:00;A;D;');
+  });
+});
+
+describe("exámenes en línea: identidad y casos de desarrollo", () => {
+  it("un caso del banco entra como pregunta de desarrollo, con su solución y criterios", async () => {
+    const { quizQuestions, isCase } = await import("../src/lib/quiz");
+    const [q] = quizQuestions([
+      {
+        id: "c", org_id: ORG, folder_id: null, material_id: null, kind: "caso", topic: "", created_at: "",
+        payload: { titulo: "Licencia", enunciado: "Doña Marta pide una licencia.", preguntas: ["¿Plazo?", "¿Silencio?"], solucion: "Tres meses.", criterios: [{ criterio: "Plazo", puntos: 6 }, { criterio: "Silencio", puntos: 4 }], fundamentos: ["art. 21", "art. 24"], tema: "Procedimiento" },
+      },
+    ]);
+    expect(isCase(q)).toBe(true);
+    expect(q.intro).toBe("Licencia\n\nDoña Marta pide una licencia.");
+    expect(q.enunciado).toBe("1. ¿Plazo?\n2. ¿Silencio?");
+    expect(q.criterios).toBe("- Plazo (6 puntos)\n- Silencio (4 puntos)");
+    expect(q.solucion).toBe("Tres meses.");
+    expect(q.opciones).toEqual([]);
+  });
+  it("lee una lista de alumnos pegada, con o sin grupo y sin repetidos", async () => {
+    const { parseRoster } = await import("../src/lib/quiz");
+    expect(parseRoster("Laia Ferrer; Tarda\nMarc Vidal\tMatí\n\nlaia ferrer;tarda\nPons, Núria, Tarda\nSolo Nombre")).toEqual([
+      { name: "Laia Ferrer", group_label: "Tarda" },
+      { name: "Marc Vidal", group_label: "Matí" },
+      { name: "Pons, Núria", group_label: "Tarda" },
+      { name: "Solo Nombre", group_label: "" },
+    ]);
+  });
+  it("la nota final pondera el test y los casos", async () => {
+    const { quizFinalScore } = await import("../supabase/functions/_shared/ai");
+    expect(quizFinalScore(8, [], 0.5)).toBe(8);
+    expect(quizFinalScore(null, [6, 7], 0.5)).toBe(6.5);
+    expect(quizFinalScore(8, [4], 0.5)).toBe(6);
+    expect(quizFinalScore(8, [4], 0.25)).toBe(7);
+    expect(quizFinalScore(null, [], 0.5)).toBe(0);
+  });
+  it("las estadísticas del test ignoran las preguntas de desarrollo", async () => {
+    const { quizStats } = await import("../src/lib/quiz");
+    const base = { opciones: ["a", "b"], fundamento: "", explicacion: "", intro: "" };
+    const quiz = {
+      id: "z", org_id: ORG, folder_id: null, title: "", code: "", open: true, show_results: true, penalty: 0, minutes: null, access: "roster" as const, group_filter: "", max_attempts: 1, case_weight: 0.5, created_at: "",
+      questions: [{ ...base, enunciado: "P1", correcta: 0, tema: "Plazos" }, { ...base, tipo: "desarrollo" as const, enunciado: "Caso", opciones: [], correcta: -1, tema: "Casos" }],
+    };
+    const s = quizStats(quiz, [{ id: "a", quiz_id: "z", student_id: null, student_label: "x", group_label: "", answers: [0, "mi respuesta"], status: "corregido", test_score: 10, cases: [{ q: 1, nota: 6, payload: null }], n_correct: 1, n_wrong: 0, n_blank: 0, score: 8, submitted_at: "" }]);
+    expect(s.topics).toEqual([{ topic: "Plazos", questions: 1, pct: 100 }]);
   });
 });

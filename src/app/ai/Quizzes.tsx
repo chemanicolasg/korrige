@@ -2,8 +2,8 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiItem, CheckedQuestion, SupuestoItem } from "../../lib/ai";
-import { MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, attemptsCsv, isQuizItem, itemQuestionCount, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
+import { AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage } from "../../lib/ai";
+import { MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
 
 const LETTERS = "ABCDE";
@@ -15,7 +15,7 @@ const PENALTIES: [number, () => string][] = [
 ];
 const bar = (pct: number) => (pct < 50 ? "bg-red-600" : pct < 70 ? "bg-amber-600" : "bg-emerald-600");
 
-function NewQuiz({ items, folderId, onCreated, onCancel }: { items: AiItem[]; folderId: string | null; onCreated: (q: Quiz) => void; onCancel: () => void }) {
+function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: AiItem[]; folderId: string | null; students: Student[]; onCreated: (q: Quiz) => void; onCancel: () => void }) {
   const { db, org } = useSession();
   const usable = useMemo(() => items.filter(isQuizItem), [items]);
   const [title, setTitle] = useState("");
@@ -23,13 +23,20 @@ function NewQuiz({ items, folderId, onCreated, onCancel }: { items: AiItem[]; fo
   const [penalty, setPenalty] = useState(0);
   const [minutes, setMinutes] = useState("");
   const [showResults, setShowResults] = useState(true);
+  const [access, setAccess] = useState<"open" | "roster">("open");
+  const [groupFilter, setGroupFilter] = useState("");
+  const [maxAttempts, setMaxAttempts] = useState("1");
+  const [caseWeight, setCaseWeight] = useState(50);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const groups = useMemo(() => [...new Set(students.map((x) => x.group_label).filter(Boolean))].sort(), [students]);
   // en el orden en que se han marcado
   const chosen = picked.map((id) => usable.find((i) => i.id === id)).filter((i): i is AiItem => !!i);
   const total = chosen.reduce((n, i) => n + itemQuestionCount(i), 0);
-  const tooMany = total > MAX_QUIZ_QUESTIONS;
-  const label = (it: AiItem) => (it.kind === "supuesto" ? `${tr("Supuesto")}: ${(it.payload as SupuestoItem).titulo} (${tr("{n} preguntas", { n: itemQuestionCount(it) })})` : (it.payload as CheckedQuestion).enunciado);
+  const nCases = chosen.filter((i) => i.kind === "caso").length;
+  const nTest = total - nCases;
+  const tooMany = total > MAX_QUIZ_QUESTIONS || nCases > MAX_QUIZ_CASES;
+  const label = (it: AiItem) => (it.kind === "caso" ? `${tr("Caso de desarrollo")}: ${(it.payload as CaseItem).titulo}` : it.kind === "supuesto" ? `${tr("Supuesto")}: ${(it.payload as SupuestoItem).titulo} (${tr("{n} preguntas", { n: itemQuestionCount(it) })})` : (it.payload as CheckedQuestion).enunciado);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -44,6 +51,10 @@ function NewQuiz({ items, folderId, onCreated, onCancel }: { items: AiItem[]; fo
         penalty,
         minutes: minutes ? Math.min(600, Math.max(1, Math.trunc(Number(minutes)))) : null,
         show_results: showResults,
+        access,
+        group_filter: access === "roster" ? groupFilter : "",
+        max_attempts: access === "roster" && maxAttempts ? Math.min(20, Math.max(1, Math.trunc(Number(maxAttempts)))) : null,
+        case_weight: caseWeight / 100,
         questions: quizQuestions(chosen),
       });
       onCreated(q);
@@ -55,8 +66,8 @@ function NewQuiz({ items, folderId, onCreated, onCancel }: { items: AiItem[]; fo
   }
   if (!usable.length)
     return (
-      <Empty title={tr("Primero genera preguntas tipo test")} action={<button className="btn" onClick={onCancel}>{tr("Volver")}</button>}>
-        {tr("Un examen en línea se monta con preguntas tipo test o supuestos tipo test del banco. Genera algunos en «Generar».")}
+      <Empty title={tr("Primero genera preguntas o casos")} action={<button className="btn" onClick={onCancel}>{tr("Volver")}</button>}>
+        {tr("Un examen en línea se monta con lo que hay en el banco: preguntas tipo test, supuestos y casos de desarrollo. Genera algunos en «Generar».")}
       </Empty>
     );
   return (
@@ -89,9 +100,44 @@ function NewQuiz({ items, folderId, onCreated, onCancel }: { items: AiItem[]; fo
           ))}
         </ul>
         <span className={`mt-1 block text-xs ${tooMany ? "text-red-700" : "text-slate-500"}`}>
-          {tooMany ? tr("Un examen admite como mucho {n} preguntas.", { n: MAX_QUIZ_QUESTIONS }) : tr("Salen en el orden en que las marques. El examen guarda una copia: si luego borras o cambias el banco, no le afecta.")}
+          {tooMany ? tr("Un examen admite como mucho {n} preguntas y {c} casos de desarrollo.", { n: MAX_QUIZ_QUESTIONS, c: MAX_QUIZ_CASES }) : tr("Salen en el orden en que las marques. El examen guarda una copia: si luego borras o cambias el banco, no le afecta.")}
         </span>
       </fieldset>
+      {nCases > 0 && (
+        <Notice>
+          {tr("Los casos de desarrollo los corrige la IA en cuanto el alumno envía el examen, con la solución y los criterios del caso. Tarda alrededor de un minuto por alumno.")}
+        </Notice>
+      )}
+      {nCases > 0 && nTest > 0 && (
+        <Field label={tr("Peso de los casos de desarrollo en la nota (%)")} hint={tr("El resto es la parte tipo test.")}>
+          <input type="number" className="input w-28" min={0} max={100} step={5} value={caseWeight} onChange={(e) => setCaseWeight(Math.min(100, Math.max(0, Number(e.target.value))))} />
+        </Field>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={tr("Quién puede hacerlo")}>
+          <select className="input" value={access} onChange={(e) => setAccess(e.target.value as "open" | "roster")}>
+            <option value="open">{tr("Cualquiera con el enlace (escribe su nombre)")}</option>
+            <option value="roster">{tr("Solo alumnos de la lista, con su código personal")}</option>
+          </select>
+        </Field>
+        {access === "roster" && (
+          <Field label={tr("Intentos por alumno")} hint={tr("Vacío = sin límite")}>
+            <input type="number" className="input" min={1} max={20} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} />
+          </Field>
+        )}
+        {access === "roster" && groups.length > 0 && (
+          <Field label={tr("Grupo")}>
+            <select className="input" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+              <option value="">{tr("Todos los grupos")}</option>
+              {groups.map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+      </div>
+      {access === "roster" && !students.length && <Notice tone="warn">{tr("Todavía no hay alumnos en la lista. Puedes crear el examen ahora y añadirlos después en «Alumnos»: hasta entonces nadie podrá entrar.")}</Notice>}
+      {access === "open" && <p className="text-xs text-slate-500">{tr("Con el enlace abierto no se comprueba quién contesta ni cuántas veces. Para controlar la identidad y los intentos, usa la lista de alumnos.")}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={tr("Penalización")}>
           <select className="input" value={penalty} onChange={(e) => setPenalty(Number(e.target.value))}>
@@ -123,6 +169,101 @@ function NewQuiz({ items, folderId, onCreated, onCancel }: { items: AiItem[]; fo
   );
 }
 
+/** Lista de alumnos de la organización: cada uno tiene un código personal que vale para todos sus exámenes. */
+function Students({ students, onBack, onChanged }: { students: Student[]; onBack: () => void; onChanged: () => Promise<void> }) {
+  const { db, org } = useSession();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const parsed = useMemo(() => parseRoster(text), [text]);
+  const fresh = parsed.filter((p) => !students.some((s) => s.name.toLowerCase() === p.name.toLowerCase() && s.group_label.toLowerCase() === p.group_label.toLowerCase()));
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    if (!fresh.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      await db.insert("ai_students", fresh.map((p) => ({ org_id: org.id, ...p })));
+      setText("");
+      await onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(s: Student) {
+    if (!confirm(tr("¿Quitar a {name} de la lista? Sus resultados se conservan, pero su código dejará de funcionar.", { name: s.name }))) return;
+    try {
+      await db.remove("ai_students", { id: s.id });
+      await onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  return (
+    <div className="space-y-4" data-testid="quiz-students">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn btn-sm" onClick={onBack}>
+          ← {tr("Exámenes")}
+        </button>
+        <h2 className="mr-auto text-lg font-semibold">{tr("Alumnos ({n})", { n: students.length })}</h2>
+        <button
+          className="btn btn-sm"
+          disabled={!students.length}
+          onClick={async () => {
+            await navigator.clipboard.writeText(students.map((s) => [s.name, s.group_label, s.pin].join("\t")).join("\n"));
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }}
+        >
+          {copied ? tr("Copiado") : tr("Copiar lista con códigos")}
+        </button>
+      </div>
+      <Notice>{tr("Cada alumno tiene un código personal de 6 caracteres. Con él entra en los exámenes que sean solo para la lista: así sabes quién contesta y puedes limitar los intentos. El mismo código le vale para todos sus exámenes.")}</Notice>
+      <ErrorBox error={error} />
+      <form onSubmit={add} className="card space-y-3 p-5">
+        <Field label={tr("Añadir alumnos")} hint={tr("Uno por línea: «Nombre» o «Nombre; Grupo». Puedes pegar dos columnas de Excel.")}>
+          <textarea className="input min-h-[7rem] font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} placeholder={"Laia Ferrer; Tarda\nMarc Vidal; Tarda"} />
+        </Field>
+        <button className="btn-primary" disabled={busy || !fresh.length}>
+          {tr("Añadir {n} alumnos", { n: fresh.length })}
+        </button>
+      </form>
+      {students.length > 0 && (
+        <section className="card overflow-x-auto p-5">
+          <table className="w-full">
+            <thead className="border-b border-slate-200">
+              <tr>
+                {[tr("Alumno"), tr("Grupo"), tr("Código personal"), ""].map((h, i) => (
+                  <th key={i} className="th">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {students.map((s) => (
+                <tr key={s.id}>
+                  <td className="td">{s.name}</td>
+                  <td className="td text-slate-600">{s.group_label || "—"}</td>
+                  <td className="td font-mono tracking-widest">{s.pin}</td>
+                  <td className="td text-right">
+                    <button className="text-xs text-red-700 hover:underline" onClick={() => void remove(s)}>
+                      {tr("Quitar")}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </div>
+  );
+}
+
 function ShareBox({ quiz }: { quiz: Quiz }) {
   const [copied, setCopied] = useState(false);
   const url = quizUrl(quiz.code);
@@ -146,7 +287,7 @@ function ShareBox({ quiz }: { quiz: Quiz }) {
   );
 }
 
-function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => void; onChanged: () => Promise<void> }) {
+function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; students: Student[]; onBack: () => void; onChanged: () => Promise<void> }) {
   const { db } = useSession();
   const [attempts, setAttempts] = useState<QuizAttempt[] | null>(null);
   const [error, setError] = useState("");
@@ -161,6 +302,30 @@ function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => voi
   }, [db, quiz.id]);
   useEffect(() => void load(), [load]);
   const s = useMemo(() => quizStats(quiz, attempts ?? []), [quiz, attempts]);
+  const [gradingBusy, setGradingBusy] = useState(false);
+  const [copiedLinks, setCopiedLinks] = useState(false);
+  const hasCases = quiz.questions.some(isCase);
+  const hasTest = quiz.questions.some((q) => !isCase(q));
+  const pending = (attempts ?? []).filter((a) => a.status !== "corregido");
+  // con lista de alumnos: quién puede entrar y quién falta
+  const allowed = useMemo(() => (quiz.access === "roster" ? students.filter((x) => !quiz.group_filter || x.group_label.toLowerCase() === quiz.group_filter.toLowerCase()) : []), [quiz, students]);
+  const missing = allowed.filter((x) => !(attempts ?? []).some((a) => a.student_id === x.id));
+  /** Corrige con IA los intentos que quedaron pendientes (por ejemplo, si el alumno cerró la página antes de tiempo). */
+  async function gradePending() {
+    setGradingBusy(true);
+    setError("");
+    try {
+      for (const a of pending) {
+        const r = await db.invoke<{ ok: boolean; error?: string }>("quiz-grade", { attempt_id: a.id });
+        if (!r?.ok && r?.error !== "grading_in_progress") throw new Error(aiErrorMessage(r?.error ?? "ai_failed"));
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGradingBusy(false);
+      await load();
+    }
+  }
 
   async function act(fn: () => Promise<unknown>) {
     try {
@@ -179,7 +344,7 @@ function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => voi
     a.click();
     URL.revokeObjectURL(url);
   }
-  const hardest = s.questions.map((q, i) => ({ ...q, i })).sort((a, b) => a.pct - b.pct).slice(0, 5);
+  const hardest = s.questions.map((q, i) => ({ ...q, i })).filter((q) => !isCase(quiz.questions[q.i])).sort((a, b) => a.pct - b.pct).slice(0, 5);
   return (
     <div className="space-y-4" data-testid="quiz-detail">
       <div className="flex flex-wrap items-center gap-2">
@@ -200,6 +365,38 @@ function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => voi
         </button>
       </div>
       <ShareBox quiz={quiz} />
+      {quiz.access === "roster" && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700" data-testid="quiz-roster-info">
+          <span>
+            {tr("Solo alumnos de la lista")}
+            {quiz.group_filter ? ` (${quiz.group_filter})` : ""} · {quiz.max_attempts ? tr("{n} intentos por alumno", { n: quiz.max_attempts }) : tr("Intentos sin límite")} · {tr("Han contestado {a} de {n}", { a: allowed.length - missing.length, n: allowed.length })}
+          </span>
+          <button
+            className="btn btn-sm"
+            disabled={!allowed.length}
+            onClick={async () => {
+              await navigator.clipboard.writeText(allowed.map((x) => `${x.name}\t${quizUrl(quiz.code, x.pin)}`).join("\n"));
+              setCopiedLinks(true);
+              setTimeout(() => setCopiedLinks(false), 2000);
+            }}
+          >
+            {copiedLinks ? tr("Copiado") : tr("Copiar enlaces personales")}
+          </button>
+        </div>
+      )}
+      {quiz.access === "roster" && missing.length > 0 && attempts && (
+        <p className="text-xs text-slate-500">
+          {tr("Faltan por contestar:")} {missing.map((x) => x.name).join(", ")}
+        </p>
+      )}
+      {pending.length > 0 && (
+        <Notice tone="warn">
+          <span className="mr-3">{tr("Hay {n} exámenes con casos de desarrollo sin corregir.", { n: pending.length })}</span>
+          <button className="btn btn-sm" disabled={gradingBusy} onClick={() => void gradePending()}>
+            {gradingBusy ? tr("Corrigiendo…") : tr("Corregir ahora con IA")}
+          </button>
+        </Notice>
+      )}
       <p className="text-xs text-slate-500">
         {tr("{n} preguntas", { n: quiz.questions.length })} · {PENALTIES.find(([v]) => Math.abs(v - Number(quiz.penalty)) < 0.01)?.[1]() ?? ""} · {quiz.minutes ? tr("{n} minutos", { n: quiz.minutes }) : tr("Sin límite de tiempo")} · {quiz.show_results ? tr("El alumno ve la corrección") : tr("El alumno no ve la corrección")}
       </p>
@@ -225,7 +422,7 @@ function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => voi
               </div>
             ))}
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
+          {hasTest && <div className="grid gap-4 lg:grid-cols-2">
             <section className="card p-5">
               <h3 className="font-semibold">{tr("Aciertos por tema")}</h3>
               <ul className="mt-3 space-y-2 text-sm">
@@ -264,13 +461,14 @@ function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => voi
                 ))}
               </ul>
             </section>
-          </div>
+          </div>}
+          {hasCases && <p className="text-xs text-slate-500">{tr("Los errores de los casos de desarrollo, por tipo y por tema, están en «Resultados».")}</p>}
           <section className="card overflow-x-auto p-5">
             <h3 className="font-semibold">{tr("Alumnos")}</h3>
             <table className="mt-3 w-full">
               <thead className="border-b border-slate-200">
                 <tr>
-                  {[tr("Alumno"), tr("Grupo"), tr("Nota"), tr("Aciertos"), tr("Errores"), tr("En blanco"), tr("Enviado"), ""].map((h, i) => (
+                  {[tr("Alumno"), tr("Grupo"), tr("Nota"), ...(hasTest ? [tr("Aciertos"), tr("Errores"), tr("En blanco")] : []), ...(hasCases ? [tr("Casos")] : []), tr("Enviado"), ""].map((h, i) => (
                     <th key={i} className="th">
                       {h}
                     </th>
@@ -286,10 +484,21 @@ function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => voi
                       </button>
                     </td>
                     <td className="td text-slate-600">{a.group_label || "—"}</td>
-                    <td className={`td font-semibold tabular-nums ${Number(a.score) < 5 ? "text-red-700" : "text-emerald-700"}`}>{fmtNum(Number(a.score), 2)}</td>
-                    <td className="td tabular-nums">{a.n_correct}</td>
-                    <td className="td tabular-nums">{a.n_wrong}</td>
-                    <td className="td tabular-nums">{a.n_blank}</td>
+                    {a.status !== "corregido" ? (
+                      <td className="td">
+                        <span className="badge bg-amber-100 text-amber-900">{tr("Pendiente")}</span>
+                      </td>
+                    ) : (
+                      <td className={`td font-semibold tabular-nums ${Number(a.score) < 5 ? "text-red-700" : "text-emerald-700"}`}>{fmtNum(Number(a.score), 2)}</td>
+                    )}
+                    {hasTest && (
+                      <>
+                        <td className="td tabular-nums">{a.n_correct}</td>
+                        <td className="td tabular-nums">{a.n_wrong}</td>
+                        <td className="td tabular-nums">{a.n_blank}</td>
+                      </>
+                    )}
+                    {hasCases && <td className="td tabular-nums text-slate-700">{(a.cases ?? []).map((c) => fmtNum(Number(c.nota), 1)).join(" · ") || "—"}</td>}
                     <td className="td text-slate-600">{fmtDateTime(a.submitted_at)}</td>
                     <td className="td text-right">
                       <button className="text-xs text-red-700 hover:underline" onClick={() => confirm(tr("¿Eliminar el intento de {name}?", { name: a.student_label })) && void act(() => db.remove("ai_quiz_attempts", { id: a.id }))}>
@@ -307,7 +516,33 @@ function QuizDetail({ quiz, onBack, onChanged }: { quiz: Quiz; onBack: () => voi
         <Modal title={`${open.student_label} · ${fmtNum(Number(open.score), 2)}`} onClose={() => setOpen(null)} wide>
           <ol className="max-h-[70vh] space-y-3 overflow-auto text-sm">
             {quiz.questions.map((q, i) => {
-              const v = open.answers[i];
+              if (isCase(q)) {
+                const g = open.cases?.find((c) => c.q === i);
+                return (
+                  <li key={i} className="space-y-2 border-b border-slate-100 pb-3">
+                    <p className="font-medium">
+                      {i + 1}. {q.intro.split("\n")[0]} {g && <span className="badge ml-1 bg-slate-100 text-slate-700">{fmtNum(Number(g.nota), 2)} / 10</span>}
+                    </p>
+                    <p className="whitespace-pre-line rounded bg-slate-50 p-3 text-slate-700">{(open.answers[i] as string) || tr("En blanco")}</p>
+                    {g?.payload && (
+                      <div className="space-y-1 text-slate-700">
+                        <p>
+                          <b>{tr("Valoración de la IA")}:</b> {g.payload.resumen}
+                        </p>
+                        <ul className="list-disc pl-5">
+                          {g.payload.criterios.map((c, k) => (
+                            <li key={k}>
+                              {c.criterio}: <b>{fmtNum(c.puntos, 2)}</b> / {fmtNum(c.puntos_max, 2)} — {c.comentario}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {!g && <p className="text-amber-800">{tr("Pendiente")}</p>}
+                  </li>
+                );
+              }
+              const v = open.answers[i] as number | null;
               const ok = v === q.correcta;
               return (
                 <li key={i} className="border-b border-slate-100 pb-2">
@@ -340,13 +575,20 @@ export default function Quizzes({ items, folderId, inScope, goGenerate }: { item
   const { db, org } = useSession();
   const [quizzes, setQuizzes] = useState<Quiz[] | null>(null);
   const [counts, setCounts] = useState<Record<string, { n: number; sum: number }>>({});
+  const [students, setStudents] = useState<Student[]>([]);
+  const [roster, setRoster] = useState(false);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [qs, as] = await Promise.all([db.select<Quiz>("ai_quizzes", { org_id: org.id }, { order: "created_at", asc: false }), db.select<{ quiz_id: string; score: number }>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id, score", limit: 20000 })]);
+      const [qs, as, st] = await Promise.all([
+        db.select<Quiz>("ai_quizzes", { org_id: org.id }, { order: "created_at", asc: false }),
+        db.select<{ quiz_id: string; score: number }>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id, score", limit: 20000 }),
+        db.select<Student>("ai_students", { org_id: org.id }, { order: "name", limit: 2000 }),
+      ]);
+      setStudents([...st].sort((a, b) => a.group_label.localeCompare(b.group_label, "es") || a.name.localeCompare(b.name, "es")));
       const c: Record<string, { n: number; sum: number }> = {};
       for (const a of as) {
         c[a.quiz_id] ??= { n: 0, sum: 0 };
@@ -365,10 +607,12 @@ export default function Quizzes({ items, folderId, inScope, goGenerate }: { item
   const shown = (quizzes ?? []).filter((q) => inScope(q.folder_id));
   const current = quizzes?.find((q) => q.id === openId);
   if (!quizzes) return error ? <ErrorBox error={error} onRetry={load} /> : <Spinner />;
-  if (current) return <QuizDetail quiz={current} onBack={() => setOpenId(null)} onChanged={load} />;
+  if (current) return <QuizDetail quiz={current} students={students} onBack={() => setOpenId(null)} onChanged={load} />;
+  if (roster) return <Students students={students} onBack={() => setRoster(false)} onChanged={load} />;
   if (creating)
     return (
       <NewQuiz
+        students={students}
         items={items}
         folderId={folderId}
         onCancel={() => setCreating(false)}
@@ -393,7 +637,10 @@ export default function Quizzes({ items, folderId, inScope, goGenerate }: { item
       <ErrorBox error={error} />
       <Notice>{tr("Monta un examen con preguntas del banco y envía el enlace a tus alumnos. Lo contestan desde el móvil o el ordenador, sin crear cuenta, y se corrige solo.")}</Notice>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">{tr("Exámenes en línea ({n})", { n: shown.length })}</h2>
+        <h2 className="mr-auto text-base font-semibold">{tr("Exámenes en línea ({n})", { n: shown.length })}</h2>
+        <button className="btn" onClick={() => setRoster(true)}>
+          {tr("Alumnos ({n})", { n: students.length })}
+        </button>
         <button className="btn-primary" onClick={() => (items.some(isQuizItem) ? setCreating(true) : goGenerate())}>
           {items.some(isQuizItem) ? tr("Nuevo examen") : tr("Generar preguntas primero")}
         </button>

@@ -45,3 +45,8 @@ verify_jwt = true
 # Módulo de IA: exige sesión y comprueba dentro que la organización lo tiene activado.
 [functions.ai]
 verify_jwt = true
+
+# Corrección con IA de los casos de un examen en línea. La llama la página del alumno (sin sesión):
+# dentro se comprueba el token del intento o que quien llama pertenece a la organización.
+[functions.quiz-grade]
+verify_jwt = false

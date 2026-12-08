@@ -496,6 +496,22 @@ export function checkQuestions(
   return { questions: out, dropped };
 }
 
+/**
+ * Nota final de un examen en línea. Solo tipo test: la del test. Solo casos: su media.
+ * Si hay las dos cosas, los casos pesan «caseWeight» (0 a 1) y el test el resto.
+ */
+export function quizFinalScore(
+  testScore: number | null,
+  caseScores: number[],
+  caseWeight: number,
+): number {
+  const round = (n: number) => Math.round(Math.min(10, Math.max(0, n)) * 100) / 100;
+  if (!caseScores.length) return round(testScore ?? 0);
+  const cases = caseScores.reduce((a, b) => a + b, 0) / caseScores.length;
+  if (testScore === null) return round(cases);
+  return round(testScore * (1 - caseWeight) + cases * caseWeight);
+}
+
 /** Ajusta la corrección: nota entre 0 y 10 con dos decimales y puntos dentro de su máximo. */
 export function normalizeGrading(g: Grading): Grading {
   const clamp = (n: number, lo: number, hi: number) =>
