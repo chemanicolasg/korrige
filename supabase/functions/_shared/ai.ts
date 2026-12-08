@@ -112,6 +112,9 @@ export interface SupuestoItem {
     preguntas: (TestQuestion & { cita_verificada?: boolean })[];
   }[];
   tema: string;
+  /** Si viene de un examen oficial: su procedencia. */
+  origen?: string;
+  origen_id?: string;
 }
 export interface CaseItem {
   titulo: string;

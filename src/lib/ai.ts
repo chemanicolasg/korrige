@@ -78,7 +78,8 @@ export interface AiMaterial {
   chars: number;
   created_at: string;
 }
-export type CheckedQuestion = TestQuestion & { cita_verificada?: boolean };
+/** Pregunta del banco. Las que vienen de un examen oficial llevan su procedencia y no tienen cita que verificar. */
+export type CheckedQuestion = TestQuestion & { cita_verificada?: boolean; origen?: string; origen_id?: string };
 export interface AiItem {
   id: string;
   org_id: string;
@@ -378,7 +379,7 @@ export function itemsAsText(items: AiItem[]): string {
       `${label}. ${q.enunciado}`,
       ...q.opciones.map((o, j) => `   ${LETTERS[j]}) ${o}`),
       `   ${tr("Respuesta correcta")}: ${LETTERS[q.correcta]}`,
-      `   ${tr("Fundamento")}: ${q.fundamento}`,
+      q.fundamento ? `   ${tr("Fundamento")}: ${q.fundamento}` : q.origen ? `   ${tr("Examen oficial")}: ${q.origen}` : "",
       q.explicacion ? `   ${tr("Explicación")}: ${q.explicacion}` : "",
     ]
       .filter(Boolean)

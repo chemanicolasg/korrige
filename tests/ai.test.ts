@@ -733,3 +733,52 @@ describe("catálogo: programas añadidos a mano", () => {
     expect(mossos[0].children[0].name).toBe("Tema 1. Història de Catalunya (part I)");
   });
 });
+
+describe("exámenes oficiales", () => {
+  const entry = { id: "x-1", title: "Cos auxiliar d'administració", kind: "Test de coneixements part general", group: "C2", year: "2024", shift: "Torn lliure", questions: 2, practical: 0 };
+  const q = (enunciado: string, intro = "") => ({ intro, enunciado, opciones: ["a", "b", "c", "d"], correcta: 2 });
+  it("un test se añade pregunta a pregunta, con su procedencia", async () => {
+    const { officialToItems, importedIds } = await import("../src/lib/official");
+    const items = officialToItems({ ...entry, source: "", key_source: "", items: [q("P1"), q("P2")] });
+    expect(items.map((i) => i.kind)).toEqual(["test", "test"]);
+    expect(items[0].payload).toMatchObject({ enunciado: "P1", correcta: 2, origen: "Cos auxiliar d'administració · 2024", origen_id: "x-1" });
+    expect(items[0].topic).toBe("Cos auxiliar d'administració · 2024");
+    expect([...importedIds(items)]).toEqual(["x-1"]);
+  });
+  it("un supuesto se añade entero, con una situación por cada planteamiento", async () => {
+    const { officialToItems } = await import("../src/lib/official");
+    const intro = "La senyora Alícia treballa al registre. ".repeat(5);
+    const [item, ...rest] = officialToItems({ ...entry, kind: "Supòsit pràctic", source: "", key_source: "", items: [q("P1", intro), q("P2"), q("P3", "Situació 2. " + intro), q("P4")] });
+    expect(rest).toEqual([]);
+    expect(item.kind).toBe("supuesto");
+    const s = item.payload as { situaciones: { enunciado: string; preguntas: unknown[] }[]; origen_id: string };
+    expect(s.situaciones.map((x) => x.preguntas.length)).toEqual([2, 2]);
+    expect(s.situaciones[1].enunciado.startsWith("Situació 2.")).toBe(true);
+    expect(s.origen_id).toBe("x-1");
+  });
+  it("elige al azar sin repetir y sin pasarse", async () => {
+    const { pickRandom } = await import("../src/lib/official");
+    const list = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const got = pickRandom(list, 4, () => 0.42);
+    expect(got).toHaveLength(4);
+    expect(new Set(got).size).toBe(4);
+    expect(pickRandom(list, 50)).toHaveLength(10);
+    expect(pickRandom(list, 0)).toEqual([]);
+    expect(list).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+  it("el banco publicado es coherente: cada pregunta tiene una respuesta válida", async () => {
+    const fs = await import("node:fs");
+    const index = JSON.parse(fs.readFileSync("public/examenes/index.json", "utf8")) as { entries: { id: string; questions: number }[] };
+    expect(index.entries.length).toBeGreaterThan(200);
+    for (const e of index.entries.filter((_, i) => i % 9 === 0)) {
+      const exam = JSON.parse(fs.readFileSync(`public/examenes/e/${e.id}.json`, "utf8")) as { items: { enunciado: string; opciones: string[]; correcta: number }[] };
+      expect(exam.items).toHaveLength(e.questions);
+      for (const it of exam.items) {
+        expect(it.enunciado.length).toBeGreaterThan(7);
+        expect(it.opciones.length).toBeGreaterThanOrEqual(3);
+        expect(it.correcta).toBeGreaterThanOrEqual(0);
+        expect(it.correcta).toBeLessThan(it.opciones.length);
+      }
+    }
+  });
+});

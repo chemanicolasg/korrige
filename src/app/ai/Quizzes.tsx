@@ -4,6 +4,7 @@ import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } f
 import { tr } from "../../i18n/app";
 import { AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage } from "../../lib/ai";
 import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
+import { pickRandom } from "../../lib/official";
 import { useSession } from "../AuthContext";
 
 const LETTERS = "ABCDE";
@@ -30,6 +31,12 @@ function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: Ai
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const groups = useMemo(() => [...new Set(students.map((x) => x.group_label).filter(Boolean))].sort(), [students]);
+  // elegir al azar: cuántas, de qué tipo, de qué procedencia y de qué tema (o examen oficial)
+  const [rnd, setRnd] = useState({ n: "20", kind: "test", origin: "", topic: "" });
+  const isOfficial = (i: AiItem) => !!(i.payload as { origen_id?: string }).origen_id;
+  const topics = useMemo(() => [...new Set(usable.filter((i) => i.kind === rnd.kind).map((i) => i.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [usable, rnd.kind]);
+  const pool = usable.filter((i) => i.kind === rnd.kind && (!rnd.origin || (rnd.origin === "oficial") === isOfficial(i)) && (!rnd.topic || i.topic === rnd.topic) && !picked.includes(i.id));
+  const addRandom = () => setPicked((p) => [...p, ...pickRandom(pool, Math.max(1, Math.trunc(Number(rnd.n)) || 1)).map((i) => i.id)]);
   // en el orden en que se han marcado
   const chosen = picked.map((id) => usable.find((i) => i.id === id)).filter((i): i is AiItem => !!i);
   const total = chosen.reduce((n, i) => n + itemQuestionCount(i), 0);
@@ -78,6 +85,43 @@ function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: Ai
       </Field>
       <fieldset>
         <legend className="label">{tr("Preguntas del examen ({n} elegidas)", { n: total })}</legend>
+        <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-slate-50 p-3" data-testid="quiz-random">
+          <label className="block text-xs text-slate-600">
+            {tr("Al azar")}
+            <input type="number" className="input mt-1 w-20 py-1.5" min={1} max={100} value={rnd.n} onChange={(e) => setRnd({ ...rnd, n: e.target.value })} aria-label={tr("Cuántas")} />
+          </label>
+          <label className="block text-xs text-slate-600">
+            {tr("Tipo")}
+            <select className="input mt-1 w-auto py-1.5" value={rnd.kind} onChange={(e) => setRnd({ ...rnd, kind: e.target.value, topic: "" })}>
+              <option value="test">{tr("Preguntas tipo test")}</option>
+              <option value="supuesto">{tr("Supuestos tipo test")}</option>
+              <option value="caso">{tr("Casos de desarrollo")}</option>
+            </select>
+          </label>
+          <label className="block text-xs text-slate-600">
+            {tr("Procedencia")}
+            <select className="input mt-1 w-auto py-1.5" value={rnd.origin} onChange={(e) => setRnd({ ...rnd, origin: e.target.value })}>
+              <option value="">{tr("Todas")}</option>
+              <option value="oficial">{tr("Exámenes oficiales")}</option>
+              <option value="propia">{tr("Generadas con IA")}</option>
+            </select>
+          </label>
+          {topics.length > 1 && (
+            <label className="block min-w-0 text-xs text-slate-600">
+              {tr("Tema o examen")}
+              <select className="input mt-1 w-56 max-w-full py-1.5" value={rnd.topic} onChange={(e) => setRnd({ ...rnd, topic: e.target.value })}>
+                <option value="">{tr("Todos")}</option>
+                {topics.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button type="button" className="btn-primary btn-sm" disabled={!pool.length} onClick={addRandom}>
+            {tr("Añadir al azar")}
+          </button>
+          <span className="text-xs text-slate-500">{tr("{n} disponibles", { n: pool.length })}</span>
+        </div>
         <div className="mb-2 flex gap-2">
           <button type="button" className="btn btn-sm" onClick={() => setPicked(usable.map((i) => i.id))}>
             {tr("Marcar todas")}

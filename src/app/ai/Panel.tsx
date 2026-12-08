@@ -6,9 +6,10 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { ErrorBox } from "../../components/ui";
 import { tr } from "../../i18n/app";
 import { AiFolder, AiGrading, AiItem, AiMaterial, folderSubtree, levelName, scopeMaterials } from "../../lib/ai";
-import { Enrollment, courseStudents, Student } from "../../lib/quiz";
+import { Enrollment, courseStudents, itemQuestionCount, Student } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
 import NewCourse from "./NewCourse";
+import OfficialExams from "./OfficialExams";
 
 export type PanelTarget = "materiales" | "generar" | "examenes" | "examen-nuevo" | "alumnos" | "corregir" | "resultados";
 
@@ -74,6 +75,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
   const { db, org } = useSession();
   const [extra, setExtra] = useState<Extra>({ quizzes: [], attempts: [], students: [], enrollments: [] });
   const [creating, setCreating] = useState(false);
+  const [official, setOfficial] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
@@ -115,6 +117,11 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
     const sc = scopeMaterials(materials, folders, folderId);
     return [...sc.own, ...sc.below, ...sc.inherited].some((m) => m.kind === "temario");
   }, [materials, folders, folderId]);
+  const officialCount = useMemo(
+    () => items.reduce((n, i) => n + ((i.payload as { origen_id?: string }).origen_id ? itemQuestionCount(i) : 0), 0),
+    [items],
+  );
+  const officialModal = official && <OfficialExams folderId={folderId} items={items} onClose={() => setOfficial(false)} onAdded={reload} />;
   const grid = (children: ReactNode) => <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
 
   const actions = grid(
@@ -122,6 +129,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
       <Card testid="panel-nuevo-examen" primary title={tr("Nuevo examen en línea")} text={tr("Elige preguntas del banco y envía el enlace a tus alumnos. Se corrige solo.")} action={tr("Crear examen")} onClick={() => go("examen-nuevo")} />
       <Card testid="panel-examenes" title={tr("Exámenes realizados")} text={tr("Consulta quién ha contestado, las notas y en qué falla más el grupo.")} stat={tr("{e} exámenes · {r} respuestas", { e: c.quizzes, r: c.answers })} action={tr("Ver exámenes")} onClick={() => go("examenes")} />
       <Card testid="panel-generar" title={tr("Generar preguntas y casos")} text={tr("Preguntas tipo test, supuestos y casos prácticos a partir de vuestro temario.")} stat={tr("{n} en el banco", { n: items.length })} action={tr("Generar")} onClick={() => go("generar")} />
+      <Card testid="panel-oficiales" title={tr("Exámenes oficiales")} text={tr("Añade al banco exámenes reales de oposiciones anteriores, con sus respuestas.")} stat={tr("{n} preguntas oficiales en el banco", { n: officialCount })} action={tr("Ver exámenes oficiales")} onClick={() => setOfficial(true)} />
       <Card testid="panel-materiales" title={tr("Temario e instrucciones")} text={tr("Sube el temario y los ejemplos, y deja escrito cómo queréis las preguntas.")} stat={tr("{n} documentos", { n: c.docs })} action={tr("Abrir materiales")} onClick={() => go("materiales")} />
       <Card testid="panel-alumnos" title={current ? tr("Alumnos del curso") : tr("Alumnos")} text={tr("La lista de alumnos y su código personal para entrar en los exámenes.")} stat={tr("{n} alumnos", { n: c.students })} action={tr("Ver alumnos")} onClick={() => go("alumnos")} />
       <Card testid="panel-resultados" title={tr("Errores frecuentes")} text={tr("Qué falla cada alumno y el grupo en los casos prácticos, por tema y tipo de error.")} stat={tr("{n} correcciones", { n: gradings.length })} action={tr("Ver resultados")} onClick={() => go("resultados")} />
@@ -165,6 +173,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
           </div>
           {!courses.length && !admin && <p className="mt-3 text-sm text-slate-500">{tr("Todavía no hay cursos. Un administrador puede crear el primero.")}</p>}
         </section>
+        {officialModal}
         {creating && (
           <NewCourse
             onClose={() => setCreating(false)}
@@ -197,6 +206,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
         <p className="mb-3 mt-1 text-sm text-slate-600">{tr("¿Qué quieres hacer?")}</p>
         {actions}
       </section>
+      {officialModal}
       <section className="card p-5" data-testid="panel-pasos">
         <h2 className="text-base font-semibold">{tr("Primeros pasos")}</h2>
         <ol className="mt-2 divide-y divide-slate-100">

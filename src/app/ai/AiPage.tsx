@@ -44,6 +44,7 @@ import {
   level,
 } from "../../lib/ai";
 import { useSession } from "../AuthContext";
+import OfficialExams from "./OfficialExams";
 import Panel, { PanelTarget } from "./Panel";
 import Quizzes from "./Quizzes";
 
@@ -618,6 +619,23 @@ function QuestionCard({ n, q }: { n: number | string; q: CheckedQuestion }) {
           </li>
         ))}
       </ol>
+      {q.origen ? (
+        <p className="mt-2">
+          <span className="badge bg-brand-50 text-brand-800">
+            {tr("Examen oficial")} · {q.origen}
+          </span>
+        </p>
+      ) : (
+        <QuestionSource q={q} />
+      )}
+    </div>
+  );
+}
+
+/** De dónde sale una pregunta generada: fundamento, cita del temario y si se ha localizado. */
+function QuestionSource({ q }: { q: CheckedQuestion }) {
+  return (
+    <>
       <p className="mt-2 text-sm text-slate-700">
         <b>{tr("Fundamento")}:</b> {q.fundamento}
       </p>
@@ -640,7 +658,7 @@ function QuestionCard({ n, q }: { n: number | string; q: CheckedQuestion }) {
       {q.explicacion && (
         <p className="mt-1.5 text-sm text-slate-600">{q.explicacion}</p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -733,12 +751,16 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
     "todo",
   );
   const [copied, setCopied] = useState(false);
+  /** Cuántos elementos del banco se pintan (un examen oficial puede traer cien preguntas). */
+  const [visible, setVisible] = useState(30);
+  const [official, setOfficial] = useState(false);
   const max = kind === "test" ? 20 : kind === "supuesto" ? 25 : 3;
   const min = kind === "supuesto" ? 5 : 1;
   const shown = ctx.items.filter((i) => filter === "todo" || i.kind === filter);
 
-  if (!temarios.length) {
-    return (
+  // sin temario no se puede generar, pero el banco (por ejemplo, exámenes oficiales) se sigue viendo
+  const noSyllabus = (
+    <div className="h-fit">
       <Empty
         title={tr("Primero sube un tema")}
         action={
@@ -751,8 +773,8 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           "Las preguntas y los casos se generan a partir del temario o la normativa que subas.",
         )}
       </Empty>
-    );
-  }
+    </div>
+  );
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -811,6 +833,9 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   }
   return (
     <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      {!temarios.length ? (
+        noSyllabus
+      ) : (
       <form
         onSubmit={submit}
         className="card h-fit space-y-4 p-5"
@@ -965,6 +990,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           </Notice>
         )}
       </form>
+      )}
       <section>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-auto text-base font-semibold">
@@ -981,6 +1007,9 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
             <option value="supuesto">{tr("Supuestos tipo test")}</option>
             <option value="caso">{tr("Casos prácticos")}</option>
           </select>
+          <button className="btn btn-sm" onClick={() => setOfficial(true)}>
+            + {tr("Exámenes oficiales")}
+          </button>
           <button
             className="btn btn-sm"
             disabled={!shown.length}
@@ -1011,7 +1040,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           </p>
         )}
         <ul className="mt-3 space-y-3">
-          {shown.map((it, i) => (
+          {shown.slice(0, visible).map((it, i) => (
             <li key={it.id} className="card p-4">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <span className="label-mono text-slate-500">
@@ -1034,6 +1063,19 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
             </li>
           ))}
         </ul>
+        {shown.length > visible && (
+          <button className="btn mt-3" onClick={() => setVisible((v) => v + 50)}>
+            {tr("Ver más ({n} restantes)", { n: shown.length - visible })}
+          </button>
+        )}
+        {official && (
+          <OfficialExams
+            folderId={ctx.folderId}
+            items={ctx.items}
+            onClose={() => setOfficial(false)}
+            onAdded={ctx.reload}
+          />
+        )}
       </section>
     </div>
   );
@@ -1865,7 +1907,7 @@ export default function AiPage() {
         db.select<AiItem>(
           "ai_items",
           { org_id: org.id },
-          { order: "created_at", asc: false, limit: 300 },
+          { order: "created_at", asc: false, limit: 3000 },
         ),
         db.select<AiGrading>(
           "ai_gradings",
