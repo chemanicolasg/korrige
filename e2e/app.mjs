@@ -5,7 +5,7 @@ import { chromium } from './pw.mjs';
 
 export async function testApp(baseUrl, outDir) {
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'es-ES' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`[console] ${m.text()}`));

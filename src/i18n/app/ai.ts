@@ -464,6 +464,10 @@ export const ca: Record<string, string> = {
   "Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.": "S’han generat {n} de les {t} preguntes demanades: el temari triat no dona per a més sense repetir-se.",
   "Máximo {n}. Cada {b} preguntas gastan un uso y tardan unos dos minutos.": "Màxim {n}. Cada {b} preguntes gasten un ús i triguen uns dos minuts.",
   "Generando… {d} de {t}": "Generant… {d} de {t}",
+  "Descargar Excel (.csv)": "Baixa Excel (.csv)",
+  "Una fila por pregunta, para abrir en Excel o importar en otra aula virtual.": "Una fila per pregunta, per obrir a l’Excel o importar en una altra aula virtual.",
+  "Contexto": "Context",
+  "Enunciado": "Enunciat",
 };
 
 export const en: Record<string, string> = {
@@ -931,4 +935,8 @@ export const en: Record<string, string> = {
   "Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.": "{n} of the {t} requested questions were generated: the chosen syllabus does not allow more without repeating.",
   "Máximo {n}. Cada {b} preguntas gastan un uso y tardan unos dos minutos.": "Maximum {n}. Every {b} questions use one credit and take about two minutes.",
   "Generando… {d} de {t}": "Generating… {d} of {t}",
+  "Descargar Excel (.csv)": "Download Excel (.csv)",
+  "Una fila por pregunta, para abrir en Excel o importar en otra aula virtual.": "One row per question, to open in Excel or import into another learning platform.",
+  "Contexto": "Context",
+  "Enunciado": "Question",
 };

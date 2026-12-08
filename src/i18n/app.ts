@@ -3,7 +3,7 @@
  *
  * Estilo «gettext»: el texto en castellano es la clave.  tr('Guardar cambios')
  * devuelve la traducción del idioma activo o, si falta, el propio texto en castellano.
- * El idioma se fija al cargar la página (preferencia guardada) y cambiarlo la recarga,
+ * El idioma se fija al cargar la página (preferencia guardada o, si no hay, el del navegador) y cambiarlo la recarga,
  * así que tr() es una función normal: sirve en componentes, en constantes y en src/lib.
  */
 import { Fragment, ReactNode, createElement } from 'react';
@@ -15,8 +15,15 @@ const BCP: Record<Locale, string> = { es: 'es-ES', ca: 'ca-ES', en: 'en-GB' };
 
 function initial(): Locale {
   try {
-    const v = globalThis.localStorage?.getItem(KEY);
-    if (v === 'ca' || v === 'en') return v;
+    const store = globalThis.localStorage;
+    const v = store?.getItem(KEY);
+    if (v === 'ca' || v === 'en' || v === 'es') return v;
+    // sin preferencia guardada, el idioma del navegador (como en la web pública)
+    if (store)
+      for (const l of globalThis.navigator?.languages ?? []) {
+        const base = l.slice(0, 2).toLowerCase();
+        if (base === 'ca' || base === 'en' || base === 'es') return base;
+      }
   } catch {
     /* sin almacenamiento (tests, SSR) */
   }

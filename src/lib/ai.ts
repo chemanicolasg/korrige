@@ -452,3 +452,24 @@ export function foldersInOrder<T extends FolderNode>(folders: T[], rootId: strin
   walk(rootId, 1, "");
   return out;
 }
+
+/**
+ * El banco como hoja de cálculo (CSV con punto y coma, que Excel abre directamente): una fila por
+ * pregunta tipo test, también las de los supuestos (con su planteamiento en «Contexto»). Sirve para
+ * llevar las preguntas a otra aula virtual. Los casos de desarrollo no van: no son tipo test.
+ */
+export function itemsAsCsv(items: AiItem[]): string {
+  const cell = (v: unknown) => `"${String(v ?? "").replace(/\r?\n/g, " ").replace(/"/g, '""')}"`;
+  const rows: string[][] = [];
+  const push = (q: CheckedQuestion, tema: string, contexto: string) =>
+    rows.push([tema, contexto, q.enunciado, ...[0, 1, 2, 3, 4].map((j) => q.opciones[j] ?? ""), LETTERS[q.correcta] ?? "", q.fundamento ?? "", q.explicacion ?? "", q.origen ?? ""]);
+  for (const it of items) {
+    if (it.kind === "test") push(it.payload as CheckedQuestion, it.topic, "");
+    else if (it.kind === "supuesto") {
+      const sp = it.payload as SupuestoItem;
+      for (const x of sp.situaciones) for (const q of x.preguntas) push(q, it.topic, `${sp.contexto} ${x.enunciado}`.trim());
+    }
+  }
+  const head = [tr("Tema"), tr("Contexto"), tr("Enunciado"), "A", "B", "C", "D", "E", tr("Respuesta correcta"), tr("Fundamento"), tr("Explicación"), tr("Examen oficial")];
+  return "\uFEFF" + [head, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");
+}

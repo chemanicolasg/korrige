@@ -40,6 +40,7 @@ import {
   aiStats,
   errorLabel,
   extractText,
+  itemsAsCsv,
   itemsAsText,
   level,
 } from "../../lib/ai";
@@ -224,9 +225,18 @@ function MaterialForm({
     setBusy(true);
     setError("");
     try {
-      setContent(await extractText(file));
-      if (!title.trim())
-        setTitle(file.name.replace(/\.[^.]+$/, "").slice(0, 200));
+      const text = (await extractText(file)).trim();
+      const name = title.trim() || file.name.replace(/\.[^.]+$/, "").slice(0, 200);
+      if (text && text.length <= MAX_MATERIAL_CHARS && !content.trim()) {
+        // un archivo que se lee bien se guarda directamente: no hace falta pulsar «Guardar»
+        await db.insert("ai_materials", { org_id: org.id, folder_id: folderId, kind, title: name, content: text });
+        setTitle("");
+        await onSaved();
+      } else {
+        // demasiado largo (o ya había texto escrito): se deja en el formulario para recortarlo
+        setContent(text);
+        if (!title.trim()) setTitle(name);
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -804,13 +814,13 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
       setError((e as Error).message);
     }
   }
-  function download() {
+  function download(csv = false) {
     const url = URL.createObjectURL(
-      new Blob([itemsAsText(shown)], { type: "text/plain;charset=utf-8" }),
+      new Blob([csv ? itemsAsCsv(shown) : itemsAsText(shown)], { type: `${csv ? "text/csv" : "text/plain"};charset=utf-8` }),
     );
     const a = document.createElement("a");
     a.href = url;
-    a.download = "korrige-preguntas.txt";
+    a.download = csv ? "korrige-preguntas.csv" : "korrige-preguntas.txt";
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -1007,9 +1017,18 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           <button
             className="btn btn-sm"
             disabled={!shown.length}
-            onClick={download}
+            onClick={() => download()}
           >
             {tr("Descargar (.txt)")}
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={!shown.some((i) => i.kind !== "caso")}
+            onClick={() => download(true)}
+            title={tr("Una fila por pregunta, para abrir en Excel o importar en otra aula virtual.")}
+            data-testid="bank-csv"
+          >
+            {tr("Descargar Excel (.csv)")}
           </button>
         </div>
         {busy && (

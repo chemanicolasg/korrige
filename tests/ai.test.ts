@@ -19,6 +19,7 @@ import {
   AiGrading,
   aiStats,
   docxXmlToText,
+  itemsAsCsv,
   itemsAsText,
   scopeMaterials,
   level,
@@ -869,5 +870,21 @@ describe("generar en tandas sin repetir", () => {
     const none = parseRequest(base);
     if (!none.ok || none.req.action !== "generate") throw new Error("petición no válida");
     expect(generatePrompt(none.req)).not.toContain("ya están redactadas");
+  });
+});
+
+describe("banco como hoja de cálculo", () => {
+  it("saca una fila por pregunta, también las de un supuesto, y escapa comillas y saltos", () => {
+    const q = (enunciado: string) => ({ enunciado, opciones: ["Uno", 'Dos "bis"', "Tres"], correcta: 1, fundamento: "art. 21", cita_literal: "", explicacion: "Porque\nsí", tema: "", cita_verificada: true });
+    const base = { org_id: ORG, folder_id: null, material_id: null, created_at: "" };
+    const csv = itemsAsCsv([
+      { ...base, id: "1", kind: "test", topic: "Plazos", payload: q("¿Plazo; máximo?") },
+      { ...base, id: "2", kind: "supuesto", topic: "Registro", payload: { titulo: "S", contexto: "La Sra. Pons", tema: "", situaciones: [{ titulo: "1", enunciado: "presenta un escrito.", preguntas: [q("¿Qué hace?")] }] } },
+      { ...base, id: "3", kind: "caso", topic: "", payload: { titulo: "C", enunciado: "", preguntas: [], solucion: "", criterios: [], fundamentos: [], tema: "" } },
+    ] as never);
+    const lines = csv.replace("\uFEFF", "").split("\r\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toBe('"Plazos";"";"¿Plazo; máximo?";"Uno";"Dos ""bis""";"Tres";"";"";"B";"art. 21";"Porque sí";""');
+    expect(lines[2]).toContain('"La Sra. Pons presenta un escrito.";"¿Qué hace?"');
   });
 });
