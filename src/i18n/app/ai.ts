@@ -460,6 +460,10 @@ export const ca: Record<string, string> = {
   "Panel del curso": "Panell del curs",
   "Pega o sube la respuesta de un alumno a un caso de desarrollo y la IA la corrige con vuestros criterios.": "Enganxa o puja la resposta d’un alumne a un cas de desenvolupament i la IA la corregeix amb els vostres criteris.",
   "Exámenes en línea": "Exàmens en línia",
+  "Se han generado {n} preguntas antes del error.": "S’han generat {n} preguntes abans de l’error.",
+  "Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.": "S’han generat {n} de les {t} preguntes demanades: el temari triat no dona per a més sense repetir-se.",
+  "Máximo {n}. Cada {b} preguntas gastan un uso y tardan alrededor de un minuto.": "Màxim {n}. Cada {b} preguntes gasten un ús i triguen al voltant d’un minut.",
+  "Generando… {d} de {t}": "Generant… {d} de {t}",
 };
 
 export const en: Record<string, string> = {
@@ -923,4 +927,8 @@ export const en: Record<string, string> = {
   "Panel del curso": "Course dashboard",
   "Pega o sube la respuesta de un alumno a un caso de desarrollo y la IA la corrige con vuestros criterios.": "Paste or upload a student’s answer to a written case and the AI marks it against your criteria.",
   "Exámenes en línea": "Online exams",
+  "Se han generado {n} preguntas antes del error.": "{n} questions were generated before the error.",
+  "Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.": "{n} of the {t} requested questions were generated: the chosen syllabus does not allow more without repeating.",
+  "Máximo {n}. Cada {b} preguntas gastan un uso y tardan alrededor de un minuto.": "Maximum {n}. Every {b} questions use one credit and take about a minute.",
+  "Generando… {d} de {t}": "Generating… {d} of {t}",
 };

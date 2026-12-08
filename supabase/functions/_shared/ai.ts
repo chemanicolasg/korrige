@@ -20,6 +20,8 @@ export const MAX_STYLE_CHARS = 30_000;
 export const MAX_ANSWER_CHARS = 60_000;
 /** Máximos por petición. En «supuesto» la cantidad es el número de preguntas del supuesto. */
 export const LIMITS = { test: 20, caso: 3, supuesto: 25 } as const;
+/** Enunciados que se pueden mandar como «ya redactados» para que no se repitan entre tandas. */
+export const MAX_AVOID = 150;
 export const MIN_SUPUESTO = 5;
 
 const str = { type: "string" } as const;
@@ -154,6 +156,8 @@ export interface GenerateRequest {
   options: number;
   difficulty: "facil" | "media" | "dificil";
   instructions: string;
+  /** Enunciados ya redactados (de tandas anteriores o del banco) que no hay que repetir. */
+  avoid?: string[];
 }
 export interface GradeRequest {
   action: "grade";
@@ -364,6 +368,10 @@ export function parseRequest(
         options,
         difficulty,
         instructions: text(body.instructions, 1000),
+        avoid: (Array.isArray(body.avoid) ? body.avoid : [])
+          .slice(-MAX_AVOID)
+          .map((v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 160))
+          .filter(Boolean),
       },
     };
   }
@@ -491,7 +499,11 @@ export function generatePrompt(req: GenerateRequest, standing = ""): string {
     return `Redacta ${req.count} preguntas tipo test ${req.practical ? "prácticas (cada una con su mini-supuesto en el enunciado)" : "teóricas"} sobre el temario, con ${req.options} opciones cada una y una sola correcta. Dificultad: ${DIFFICULTY[req.difficulty]}.
 
 ${common}
-- Cubre partes distintas del temario; no hagas dos preguntas sobre el mismo dato.${extra}`;
+- Cubre partes distintas del temario; no hagas dos preguntas sobre el mismo dato.${extra}${
+      req.avoid?.length
+        ? `\n\nEstas preguntas ya están redactadas. No las repitas ni preguntes por el mismo dato con otras palabras; busca partes del temario que aún no estén cubiertas:\n${req.avoid.map((a) => `- ${a}`).join("\n")}`
+        : ""
+    }`;
   }
   if (req.kind === "supuesto") {
     const situations = Math.min(5, Math.max(2, Math.round(req.count / 6)));

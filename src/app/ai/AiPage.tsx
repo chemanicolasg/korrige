@@ -720,7 +720,10 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   /** Cuántos elementos del banco se pintan (un examen oficial puede traer cien preguntas). */
   const [visible, setVisible] = useState(30);
   const [official, setOfficial] = useState(false);
-  const max = kind === "test" ? 20 : kind === "supuesto" ? 25 : 3;
+  // las preguntas tipo test se piden en tandas de 20 (cada tanda es un uso), hasta 100 de una vez
+  const BATCH = 20;
+  const max = kind === "test" ? 100 : kind === "supuesto" ? 25 : 3;
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const min = kind === "supuesto" ? 5 : 1;
   const shown = ctx.items.filter((i) => filter === "todo" || i.kind === filter);
 
@@ -746,36 +749,50 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
     setBusy(true);
     setError("");
     setNotes([]);
+    const total = Math.max(min, Math.min(count, max));
+    // lo que ya hay en el banco de esta carpeta y lo que va saliendo: para que no se repita
+    const avoid = ctx.items.filter((i) => i.kind === "test").map((i) => (i.payload as { enunciado?: string }).enunciado ?? "").filter(Boolean);
+    const allNotes: string[] = [];
+    let made = 0;
+    let dropped = 0;
     try {
-      const res = await ctx.call<{
-        items: AiItem[];
-        dropped: number;
-        notes: string[];
-      }>({
-        action: "generate",
-        material_ids: chosen.map((m) => m.id),
-        kind,
-        practical: what === "practica",
-        count: Math.max(min, Math.min(count, max)),
-        options,
-        difficulty,
-        instructions,
-      });
-      setNotes([
-        ...(res.notes ?? []),
-        ...(res.dropped
-          ? [
-              tr("Se han descartado {n} preguntas mal formadas.", {
-                n: res.dropped,
-              }),
-            ]
-          : []),
-      ]);
-      setFilter(kind);
-      await ctx.reload();
+      for (let left = total; left > 0; ) {
+        const n = kind === "test" ? Math.min(BATCH, left) : left;
+        if (total > BATCH && kind === "test") setProgress({ done: made, total });
+        const res = await ctx.call<{
+          items: AiItem[];
+          dropped: number;
+          notes: string[];
+        }>({
+          action: "generate",
+          material_ids: chosen.map((m) => m.id),
+          kind,
+          practical: what === "practica",
+          count: n,
+          options,
+          difficulty,
+          instructions,
+          avoid: avoid.slice(-150),
+        });
+        left -= n;
+        made += res.items.length;
+        dropped += res.dropped ?? 0;
+        for (const x of res.notes ?? []) if (!allNotes.includes(x)) allNotes.push(x);
+        for (const i of res.items) avoid.push((i.payload as { enunciado?: string }).enunciado ?? "");
+        // si el temario ya no da para más, no se sigue gastando usos
+        if (res.items.length < Math.ceil(n / 2)) break;
+      }
     } catch (err) {
-      setError(aiErrorMessage((err as Error).message));
+      setError((made ? tr("Se han generado {n} preguntas antes del error.", { n: made }) + " " : "") + aiErrorMessage((err as Error).message));
     } finally {
+      setNotes([
+        ...allNotes,
+        ...(made && made < total && kind === "test" ? [tr("Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.", { n: made, t: total })] : []),
+        ...(dropped ? [tr("Se han descartado {n} preguntas mal formadas.", { n: dropped })] : []),
+      ]);
+      if (made) setFilter(kind);
+      await ctx.reload().catch(() => undefined);
+      setProgress(null);
       setBusy(false);
     }
   }
@@ -889,7 +906,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         <div className="grid grid-cols-2 gap-3">
           <Field
             label={kind === "supuesto" ? tr("Preguntas") : tr("Cantidad")}
-            hint={tr("Máximo {n}", { n: max })}
+            hint={kind === "test" ? tr("Máximo {n}. Cada {b} preguntas gastan un uso y tardan alrededor de un minuto.", { n: max, b: BATCH }) : tr("Máximo {n}", { n: max })}
           >
             <input
               type="number"
@@ -943,7 +960,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           className="btn-primary w-full"
           disabled={busy || tooMuch || !chosen.length}
         >
-          {busy ? tr("Generando… puede tardar un minuto") : tr("Generar")}
+          {busy ? (progress ? tr("Generando… {d} de {t}", { d: progress.done, t: progress.total }) : tr("Generando… puede tardar un minuto")) : tr("Generar")}
         </button>
         <ErrorBox error={error} />
         {notes.length > 0 && (

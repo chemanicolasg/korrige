@@ -52,6 +52,7 @@ describe("petición a la función ai", () => {
         options: 4,
         difficulty: "media",
         instructions: "plazos",
+        avoid: [],
       },
     });
   });
@@ -852,5 +853,21 @@ describe("ficha del alumno", () => {
     const item = { id: "1", org_id: ORG, folder_id: "f1", material_id: null, kind: "test" as const, topic: "", created_at: "", payload: { enunciado: "P", opciones: ["a", "b"], correcta: 0, fundamento: "", cita_literal: "", explicacion: "", tema: "" } };
     expect(quizQuestions([item], () => "Tema 4. Plazos")[0].tema).toBe("Tema 4. Plazos");
     expect(quizQuestions([{ ...item, payload: { ...item.payload, tema: "Epígrafe propio" } }], () => "")[0].tema).toBe("Epígrafe propio");
+  });
+});
+
+describe("generar en tandas sin repetir", () => {
+  const base = { action: "generate", org_id: ORG, folder_id: null, material_ids: [MAT], kind: "test", count: 20 };
+  it("acepta los enunciados ya redactados, recortados y sin vacíos", () => {
+    const r = parseRequest({ ...base, avoid: ["  ¿Cuál es   el plazo?  ", "", "x".repeat(500), 7] });
+    expect(r.ok && r.req.action === "generate" && r.req.avoid).toEqual(["¿Cuál es el plazo?", "x".repeat(160), "7"]);
+  });
+  it("los pasa al modelo para que no los repita", () => {
+    const r = parseRequest({ ...base, avoid: ["¿Cuál es el plazo máximo para resolver?"] });
+    if (!r.ok || r.req.action !== "generate") throw new Error("petición no válida");
+    expect(generatePrompt(r.req)).toContain("- ¿Cuál es el plazo máximo para resolver?");
+    const none = parseRequest(base);
+    if (!none.ok || none.req.action !== "generate") throw new Error("petición no válida");
+    expect(generatePrompt(none.req)).not.toContain("ya están redactadas");
   });
 });
