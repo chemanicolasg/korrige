@@ -14,6 +14,7 @@ const AccountPage = lazy(() => import('./AccountPage'));
 const PlanPage = lazy(() => import('./PlanPage'));
 const CheckAnswers = lazy(() => import('./CheckAnswers'));
 const AiPage = lazy(() => import('./ai/AiPage'));
+const QuizPage = lazy(() => import('./QuizPage'));
 const Demo = lazy(() => import('./Demo'));
 const DevOmr = lazy(() => import('./DevOmr'));
 
@@ -58,6 +59,9 @@ export default function AppRoutes() {
         {/* pública, sin sesión: respuestas correctas de un examen publicado */}
         <Route path="/comprobar" element={<CheckAnswers />} />
         <Route path="/comprobar/:code" element={<CheckAnswers />} />
+        {/* pública, sin sesión: el alumno contesta un examen en línea */}
+        <Route path="/e" element={<QuizPage />} />
+        <Route path="/e/:code" element={<QuizPage />} />
         <Route path="/dev/omr" element={<DevOmr />} />
         <Route path="*" element={<Private />} />
       </Routes>

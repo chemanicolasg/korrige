@@ -502,3 +502,72 @@ describe("IA · formato de examen oficial", () => {
     expect(txt).toContain("1.2. ¿Qué plazo tiene?");
   });
 });
+
+describe("exámenes en línea", () => {
+  const q = (enunciado: string, correcta: number, tema: string) => ({
+    enunciado,
+    opciones: ["a", "b", "c", "d"],
+    correcta,
+    fundamento: "art. 1",
+    cita_literal: "",
+    explicacion: "porque sí",
+    tema,
+  });
+  const item = (id: string, kind: "test" | "supuesto" | "caso", payload: unknown) =>
+    ({ id, org_id: ORG, folder_id: null, material_id: null, kind, topic: "", created_at: "", payload }) as never;
+  const supuesto = {
+    titulo: "Beca",
+    contexto: "La señora Alicia trabaja en el registro.",
+    tema: "Procedimiento",
+    situaciones: [
+      { titulo: "Situación 1", enunciado: "Llega una solicitud.", preguntas: [q("S1a", 0, ""), q("S1b", 1, "Plazos")] },
+      { titulo: "Situación 2", enunciado: "Falta un documento.", preguntas: [q("S2a", 2, "")] },
+    ],
+  };
+  it("aplana el banco: el planteamiento va delante de la primera pregunta de cada situación", async () => {
+    const { quizQuestions, itemQuestionCount, isQuizItem } = await import("../src/lib/quiz");
+    const items = [item("1", "test", q("T1", 3, "Silencio")), item("2", "supuesto", supuesto), item("3", "caso", {})];
+    expect(items.map(isQuizItem)).toEqual([true, true, false]);
+    expect(itemQuestionCount(items[1])).toBe(3);
+    const qs = quizQuestions(items);
+    expect(qs.map((x) => x.enunciado)).toEqual(["T1", "S1a", "S1b", "S2a"]);
+    expect(qs[0].intro).toBe("");
+    expect(qs[1].intro).toBe("Beca\n\nLa señora Alicia trabaja en el registro.\n\nSituación 1\nLlega una solicitud.");
+    expect(qs[2].intro).toBe("");
+    expect(qs[3].intro).toBe("Situación 2\nFalta un documento.");
+    // una pregunta sin tema hereda el del supuesto
+    expect(qs.map((x) => x.tema)).toEqual(["Silencio", "Procedimiento", "Plazos", "Procedimiento"]);
+  });
+  it("calcula la nota con penalización y nunca baja de cero", async () => {
+    const { quizScore } = await import("../src/lib/quiz");
+    expect(quizScore(7, 3, 10, 0)).toBe(7);
+    expect(quizScore(7, 3, 10, 0.3333)).toBe(6);
+    expect(quizScore(1, 9, 10, 0.5)).toBe(0);
+    expect(quizScore(0, 0, 0, 0)).toBe(0);
+  });
+  it("resume los intentos por pregunta y por tema, y exporta a CSV", async () => {
+    const { quizStats, attemptsCsv } = await import("../src/lib/quiz");
+    const quiz = {
+      id: "z", org_id: ORG, folder_id: null, title: "Simulacro", code: "ABCD2345", open: true, show_results: true, penalty: 0, minutes: null, created_at: "",
+      questions: [
+        { ...q("P1", 0, "Plazos"), intro: "" },
+        { ...q("P2", 1, "Plazos"), intro: "" },
+        { ...q("P3", 2, "Silencio"), intro: "" },
+      ],
+    };
+    const att = (name: string, answers: (number | null)[], score: number) => ({ id: name, quiz_id: "z", student_label: name, group_label: "Tarde", answers, n_correct: 0, n_wrong: 0, n_blank: 0, score, submitted_at: "2026-12-08T10:00:00Z" });
+    const s = quizStats(quiz, [att("Ana; García", [0, 3, 2], 6.67), att("Luis", [0, 3, null], 3.33)]);
+    expect(s.n).toBe(2);
+    expect(s.avg).toBe(5);
+    expect(s.below).toBe(1);
+    expect(s.questions[1]).toEqual({ correct: 0, wrong: 2, blank: 0, pct: 0, topWrong: 3 });
+    expect(s.questions[2].blank).toBe(1);
+    expect(s.topics).toEqual([
+      { topic: "Plazos", questions: 2, pct: 50 },
+      { topic: "Silencio", questions: 1, pct: 50 },
+    ]);
+    const csv = attemptsCsv(quiz, [att("Ana; García", [0, 3, null], 6.67)]).split("\n");
+    expect(csv[0]).toBe("Alumno;Grupo;Nota;Aciertos;Errores;En blanco;Fecha;P1;P2;P3");
+    expect(csv[1]).toBe('"Ana; García";Tarde;6,67;0;0;0;2026-12-08 10:00;A;D;');
+  });
+});

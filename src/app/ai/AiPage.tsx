@@ -44,8 +44,9 @@ import {
   level,
 } from "../../lib/ai";
 import { useSession } from "../AuthContext";
+import Quizzes from "./Quizzes";
 
-type Tab = "materiales" | "generar" | "corregir" | "resultados";
+type Tab = "materiales" | "generar" | "examenes" | "corregir" | "resultados";
 type What = "teorica" | "practica" | "supuesto" | "caso";
 const LETTERS = "ABCDE";
 const TONE: Record<
@@ -104,6 +105,8 @@ interface Ctx {
   /** Instrucciones generales de la organización. */
   orgInstructions: string;
   admin: boolean;
+  /** ¿Pertenece a la carpeta abierta (o a lo que cuelga de ella)? */
+  inScope: (folderId: string | null) => boolean;
   open: (id: string | null) => void;
   reload: () => Promise<void>;
   call: <T>(body: Record<string, unknown>) => Promise<T>;
@@ -146,6 +149,15 @@ const STEPS = (): { title: string; text: string; tip: string }[] => [
     ),
     tip: tr(
       "Revísalas siempre antes de dárselas a los alumnos: es un borrador que ahorra trabajo, no un sustituto del preparador.",
+    ),
+  },
+  {
+    title: tr("Pasa el examen a tus alumnos"),
+    text: tr(
+      "En «Exámenes en línea», elige preguntas del banco y crea un examen. Envía el enlace a los alumnos: lo contestan desde el móvil o el ordenador, sin crear cuenta, y se corrige solo.",
+    ),
+    tip: tr(
+      "Verás la nota de cada alumno y en qué preguntas y temas falla más el grupo.",
     ),
   },
   {
@@ -1790,7 +1802,9 @@ export default function AiPage() {
   const { db, org, user, role, aiOrgs } = useSession();
   const [params, setParams] = useSearchParams();
   const tab =
-    (["materiales", "generar", "corregir", "resultados"] as Tab[]).find(
+    (
+      ["materiales", "generar", "examenes", "corregir", "resultados"] as Tab[]
+    ).find(
       (t) => t === params.get("tab"),
     ) ?? "materiales";
   const wanted = params.get("carpeta");
@@ -1872,6 +1886,7 @@ export default function AiPage() {
       folderId,
       chain,
       admin: role === "admin",
+      inScope,
       open: (id) => go(tab, id),
       reload,
       call: async <T,>(body: Record<string, unknown>) => {
@@ -1898,8 +1913,9 @@ export default function AiPage() {
   const tabs: [Tab, string][] = [
     ["materiales", tr("1. Materiales")],
     ["generar", tr("2. Generar")],
-    ["corregir", tr("3. Corregir")],
-    ["resultados", tr("4. Resultados")],
+    ["examenes", tr("3. Exámenes en línea")],
+    ["corregir", tr("4. Corregir")],
+    ["resultados", tr("5. Resultados")],
   ];
   return (
     <div>
@@ -1968,6 +1984,14 @@ export default function AiPage() {
             key={ctx.folderId}
             ctx={ctx}
             goMaterials={() => setTab("materiales")}
+          />
+        ) : tab === "examenes" ? (
+          <Quizzes
+            key={ctx.folderId}
+            items={ctx.items}
+            folderId={ctx.folderId}
+            inScope={ctx.inScope}
+            goGenerate={() => setTab("generar")}
           />
         ) : tab === "corregir" ? (
           <Grade key={ctx.folderId} ctx={ctx} />
