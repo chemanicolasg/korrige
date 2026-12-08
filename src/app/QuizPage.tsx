@@ -570,7 +570,7 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
             <label className="block">
               <span className="label">{t.name}</span>
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus autoComplete="name" />
-              <span className="mt-1 block text-xs text-slate-500">{t.nameHelp}</span>
+              {!quiz.ask_contact && <span className="mt-1 block text-xs text-slate-500">{t.nameHelp}</span>}
             </label>
             {quiz.ask_contact ? (
               <div className="space-y-3" data-testid="quiz-contact">
@@ -603,7 +603,7 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
             </button>
           )}
         </div>
-        <p className="text-xs text-slate-500">{t.privacy}</p>
+        {!quiz.ask_contact && <p className="text-xs text-slate-500">{t.privacy}</p>}
       </form>
     );
   }
