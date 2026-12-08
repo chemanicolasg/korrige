@@ -6,7 +6,8 @@
  */
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ErrorBox, Logo, Spinner } from '../components/ui';
+import { BrandLogo, ErrorBox, Spinner } from '../components/ui';
+import { Brand, applyBrand } from '../lib/brand';
 import { ENABLED_LOCALES, LOCALE_NAMES, LOCALE_PATH, Locale, detectLocale, saveLocale, studentLocale } from '../i18n';
 import type { Grading } from '../lib/ai';
 import { Answer, AttemptView, PublicQuestion, PublicQuiz, cleanPin, cleanQuizCode, fetchAttempt, fetchQuiz, gradeAttempt, submitQuiz } from '../lib/quiz';
@@ -681,6 +682,7 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
 
 export default function QuizPage() {
   const { code: urlCode, pin: urlPin } = useParams();
+  const [brand, setBrand] = useState<Brand | null>(null);
   const nav = useNavigate();
   // si viene del portal del curso, se le ofrece volver a él
   const portal = cleanQuizCode(new URLSearchParams(location.search).get('portal') ?? '');
@@ -705,6 +707,10 @@ export default function QuizPage() {
         setData(d);
         // el idioma del curso manda mientras el alumno no haya elegido otro
         if ('lang' in d) setLocale(studentLocale(d.lang));
+        // marca de la academia: su color y su logotipo
+        const b = 'brand' in d ? (d.brand ?? null) : null;
+        setBrand(b);
+        applyBrand(b?.color);
       })
       .catch(() => alive && setError(STR[detectLocale()].error));
     return () => {
@@ -739,7 +745,7 @@ export default function QuizPage() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-3xl items-center px-4 py-3">
           <a href={LOCALE_PATH[locale]} className="text-xl">
-            <Logo />
+            <BrandLogo logo={brand?.logo} name={data && 'org' in data ? data.org : undefined} />
           </a>
           <select
             aria-label={t.language}

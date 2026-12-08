@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorBox, Field, Notice, Spinner, fmtDate, fmtDateTime } from '../components/ui';
 import { tr } from '../i18n/app';
+import { applyBrand, isHexColor } from '../lib/brand';
 import { fileToLogo } from '../lib/logoImage';
 import { ACTION_LABEL, logAudit } from '../lib/service';
 import { AuditEntry, DEFAULT_GRADING, ExamDefaults, Invitation, Membership, OrgRole, Profile } from '../lib/types';
@@ -36,7 +37,10 @@ export default function OrgPage() {
   const [invRole, setInvRole] = useState<OrgRole>('profesor');
   const [saved, setSaved] = useState('');
   const [def, setDef] = useState<ExamDefaults>(org.exam_defaults ?? {});
+  const [brandColor, setBrandColor] = useState(org.brand_color ?? '');
   const logoFile = useRef<HTMLInputElement>(null);
+  // al salir sin guardar, vuelve el color guardado
+  useEffect(() => () => applyBrand(org.brand_color), [org.brand_color]);
 
   const load = useCallback(async () => {
     try {
@@ -91,7 +95,7 @@ export default function OrgPage() {
         ...(def.lang && def.lang !== 'es' ? { lang: def.lang } : {}),
         ...(def.grading ? { grading: def.grading } : {}),
       };
-      await db.update('organizations', { id: org.id }, { exam_defaults: clean });
+      await db.update('organizations', { id: org.id }, { exam_defaults: clean, brand_color: isHexColor(brandColor) ? brandColor.toLowerCase() : null });
       await logAudit(db, org.id, null, 'valores_por_defecto', { logotipo: !!clean.logo, identificador: clean.idLabel, digitos: clean.idDigits, formula: clean.grading?.formula });
       await refresh();
     }, tr('Valores por defecto guardados. Se aplicarán a los exámenes nuevos.'));
@@ -298,7 +302,8 @@ export default function OrgPage() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <span className="label">{tr('Logotipo de la hoja')}</span>
+                <span className="label">{tr('Logotipo')}</span>
+                <p className="mb-1.5 text-xs text-slate-500">{tr('Sale en la hoja de respuestas, en la cabecera del panel y en las páginas del alumno.')}</p>
                 <div className="flex items-center gap-3">
                   <div className="flex h-16 w-32 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white p-1.5">
                     {def.logo ? <img src={def.logo} alt={tr('Logotipo por defecto')} className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-slate-400">{tr('Sin logotipo')}</span>}
@@ -314,6 +319,19 @@ export default function OrgPage() {
                       </button>
                     )}
                   </div>
+                </div>
+              </div>
+              <div>
+                <span className="label">{tr('Color de la marca')}</span>
+                <p className="mb-1.5 text-xs text-slate-500">{tr('Tiñe los botones y enlaces del panel y de las páginas del alumno. Si es un color claro, se oscurece lo justo para que el texto se lea.')}</p>
+                <div className="flex items-center gap-3">
+                  <input type="color" className="h-10 w-14 cursor-pointer rounded border border-slate-300 bg-white p-1" value={isHexColor(brandColor) ? brandColor : '#2439b0'} onChange={(e) => { setBrandColor(e.target.value); applyBrand(e.target.value); }} aria-label={tr('Color de la marca')} data-testid="org-brand-color" />
+                  <span className="btn-primary btn-sm pointer-events-none">{tr('Así se ve un botón')}</span>
+                  {brandColor && (
+                    <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => { setBrandColor(''); applyBrand(null); }}>
+                      {tr('Quitar')}
+                    </button>
+                  )}
                 </div>
               </div>
               <Field label={tr('Título de la hoja')} hint={tr('Primera línea de la cabecera. Vacío = nombre de la organización.')}>

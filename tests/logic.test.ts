@@ -202,3 +202,21 @@ describe('cola de revisión', () => {
     expect(buildReviewItems({ ...base, model: null }, c).map((i) => i.kind)).toEqual(['id_duplicado', 'id_no_en_lista']);
   });
 });
+
+import { brandPalette, contrastWithWhite, isHexColor } from '../src/lib/brand';
+describe('marca de la organización', () => {
+  it('con un color claro, los pasos de botón se oscurecen hasta leerse con texto blanco', () => {
+    const p = brandPalette('#70c0b0'); // verde menta, como el de un logotipo claro
+    expect(contrastWithWhite(p[700])).toBeGreaterThanOrEqual(4.5);
+    expect(contrastWithWhite(p[800])).toBeGreaterThan(contrastWithWhite(p[700]));
+    expect(contrastWithWhite(p[50])).toBeLessThan(1.2);
+    // conserva el tono: más verde que rojo, y algo de azul
+    expect(p[700][1]).toBeGreaterThan(p[700][0]);
+    expect(p[700][2]).toBeGreaterThan(p[700][0]);
+  });
+  it('un gris sigue siendo gris y solo valen colores #rrggbb', () => {
+    const g = brandPalette('#808080')[500];
+    expect(Math.max(...g) - Math.min(...g)).toBeLessThanOrEqual(1);
+    expect([isHexColor('#70C0B0'), isHexColor('70c0b0'), isHexColor('#abc'), isHexColor(null)]).toEqual([true, false, false, false]);
+  });
+});

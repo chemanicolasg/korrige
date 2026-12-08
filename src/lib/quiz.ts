@@ -2,6 +2,7 @@
  * Exámenes en línea: el profesor los monta con preguntas del banco y los alumnos
  * los contestan en korrige.es/e/CÓDIGO sin crear cuenta.
  */
+import type { Brand } from './brand';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../config';
 import type { AiItem, CaseItem, CheckedQuestion, Grading, SupuestoItem } from './ai';
 
@@ -110,6 +111,7 @@ interface QuizInfo {
   lang?: string | null;
   org: string;
   access: 'open' | 'roster';
+  brand?: Brand | null;
   ask_contact?: boolean;
   student: { name: string; group: string } | null;
   attempts_used: number;
@@ -124,7 +126,7 @@ interface QuizInfo {
 /** Lo que recibe la página del alumno. */
 export type PublicQuiz =
   | { status: 'not_found' }
-  | { status: 'need_pin'; title: string; org: string; lang?: string | null }
+  | { status: 'need_pin'; title: string; org: string; lang?: string | null; brand?: Brand | null }
   | { status: 'bad_pin'; title: string }
   | (QuizInfo & { status: 'closed' | 'no_attempts'; questions?: PublicQuestion[] })
   | (QuizInfo & { status: 'open'; questions: PublicQuestion[] });
@@ -334,9 +336,10 @@ export interface PracticeSession {
 }
 export type PracticeInfo =
   | { status: 'not_found' }
-  | { status: 'need_pin' | 'bad_pin'; course: string; org: string; lang?: string | null }
+  | { status: 'need_pin' | 'bad_pin'; course: string; org: string; lang?: string | null; brand?: Brand | null }
   | {
       status: 'ok';
+      brand?: Brand | null;
       course: string;
       lang?: string | null;
       org: string;

@@ -19,6 +19,8 @@ export interface Organization {
   owner_id?: string | null;
   retention_months: number | null;
   exam_defaults?: ExamDefaults | null;
+  /** Color de la marca (#rrggbb): tiñe el panel y las páginas del alumno. */
+  brand_color?: string | null;
   created_at: string;
 }
 export interface Profile {

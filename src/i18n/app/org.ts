@@ -77,6 +77,11 @@ export const ca: Record<string, string> = {
   'Hasta 3 administradores por organización, contando al propietario. El propietario controla la organización y su facturación, y puede traspasarla a otro administrador.': 'Fins a 3 administradors per organització, comptant-hi el propietari. El propietari controla l’organització i la seva facturació, i la pot traspassar a un altre administrador.',
   'Propietario': 'Propietari',
   '¿Traspasar la propiedad de {org} a {email}? Pasará a controlar la organización y su facturación; tú seguirás como administrador.': 'Vols traspassar la propietat de {org} a {email}? Passarà a controlar l’organització i la seva facturació; tu continuaràs com a administrador.',
+  "Logotipo": "Logotip",
+  "Sale en la hoja de respuestas, en la cabecera del panel y en las páginas del alumno.": "Surt al full de respostes, a la capçalera del panell i a les pàgines de l’alumne.",
+  "Color de la marca": "Color de la marca",
+  "Tiñe los botones y enlaces del panel y de las páginas del alumno. Si es un color claro, se oscurece lo justo para que el texto se lea.": "Tenyeix els botons i enllaços del panell i de les pàgines de l’alumne. Si és un color clar, s’enfosqueix el just perquè el text es llegeixi.",
+  "Así se ve un botón": "Així es veu un botó",
 };
 
 export const en: Record<string, string> = {
@@ -157,4 +162,9 @@ export const en: Record<string, string> = {
   'Hasta 3 administradores por organización, contando al propietario. El propietario controla la organización y su facturación, y puede traspasarla a otro administrador.': 'Up to 3 administrators per organisation, including the owner. The owner controls the organisation and its billing, and can transfer it to another administrator.',
   'Propietario': 'Owner',
   '¿Traspasar la propiedad de {org} a {email}? Pasará a controlar la organización y su facturación; tú seguirás como administrador.': 'Transfer ownership of {org} to {email}? They will control the organisation and its billing; you will remain an administrator.',
+  "Logotipo": "Logo",
+  "Sale en la hoja de respuestas, en la cabecera del panel y en las páginas del alumno.": "It appears on the answer sheet, in the dashboard header and on the student pages.",
+  "Color de la marca": "Brand colour",
+  "Tiñe los botones y enlaces del panel y de las páginas del alumno. Si es un color claro, se oscurece lo justo para que el texto se lea.": "It tints the buttons and links of the dashboard and the student pages. If it is a light colour, it is darkened just enough for the text to be readable.",
+  "Así se ve un botón": "This is how a button looks",
 };

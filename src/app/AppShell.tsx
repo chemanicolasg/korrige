@@ -1,6 +1,7 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
-import { ErrorBox, Field, Logo, Notice } from '../components/ui';
+import { BrandLogo, ErrorBox, Field, Notice } from '../components/ui';
+import { applyBrand } from '../lib/brand';
 import { tr, trn } from '../i18n/app';
 import { useAuth } from './AuthContext';
 import { Tutorial } from './Tutorial';
@@ -53,6 +54,11 @@ function Onboarding() {
 
 export default function AppShell() {
   const { db, user, profile, orgs, org, setOrgId, canCreateExam, markOnboarded, aiOrgs } = useAuth();
+  // marca de la organización activa: su color tiñe el panel
+  useEffect(() => {
+    applyBrand(org?.brand_color);
+    return () => applyBrand(null);
+  }, [org?.brand_color]);
   const [showTutorial, setShowTutorial] = useState(false);
   const loc = useLocation();
   if (!user) {
@@ -96,7 +102,7 @@ export default function AppShell() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
           <Link to="/app" className="text-lg">
-            <Logo />
+            <BrandLogo logo={org?.exam_defaults?.logo} name={org?.name} />
           </Link>
           {org && (
             <nav className="flex flex-wrap items-center gap-1" aria-label={tr('Principal')}>

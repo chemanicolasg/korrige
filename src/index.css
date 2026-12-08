@@ -8,6 +8,20 @@
 @tailwind utilities;
 
 @layer base {
+  /* Escala «brand» de Korrige; src/lib/brand.ts la sustituye por la de la organización */
+  :root {
+    --brand-50: 239 243 255;
+    --brand-100: 223 231 255;
+    --brand-200: 195 209 255;
+    --brand-300: 155 176 251;
+    --brand-400: 111 136 241;
+    --brand-500: 74 102 227;
+    --brand-600: 49 75 208;
+    --brand-700: 36 57 176;
+    --brand-800: 31 49 141;
+    --brand-900: 28 44 112;
+    --brand-950: 18 26 67;
+  }
   html { scroll-behavior: smooth; }
   :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2; }
   h1, h2, h3 { @apply tracking-tight; }

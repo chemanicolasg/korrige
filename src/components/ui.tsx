@@ -104,6 +104,11 @@ export const fmtDateTime = (iso: string | null | undefined) =>
 export const fmtNum = (n: number, decimals = 2) => n.toLocaleString(bcp(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
 /** Logotipo: la «o» es una burbuja de la hoja rellenada con boli azul. */
+/** Logotipo de la organización si lo tiene; si no, el de Korrige. */
+export function BrandLogo({ logo, name, className = '' }: { logo?: string | null; name?: string; className?: string }) {
+  return logo ? <img src={logo} alt={name ?? ''} className="h-8 max-w-[11rem] object-contain" data-testid="brand-logo" /> : <Logo className={className} />;
+}
+
 export function Logo({ className = '' }: { className?: string }) {
   return (
     <span className={`wordmark inline-flex items-baseline text-ink ${className}`} role="img" aria-label="Korrige">
