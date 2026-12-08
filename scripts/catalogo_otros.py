@@ -1,5 +1,6 @@
 """Amplía el catálogo de cursos con programas oficiales que no están en los datos abiertos de la
-Generalitat: Mossos d'Esquadra (DOGC) y cuerpos del Estado, Justicia y Policía Nacional (BOE).
+Generalitat: Mossos d'Esquadra (DOGC), cuerpos del Estado, Justicia y Policía Nacional (BOE) y
+Guardia Civil (su portal).
 
 Cada fuente indica de qué documento oficial sale el programa y entre qué líneas está. Cuando se
 publique una convocatoria nueva, se cambia el identificador del documento y se vuelve a ejecutar.
@@ -67,6 +68,40 @@ def parse(lines, topic, section=None, multiline=False):
     return [s for s in sections if s["topics"]]
 
 
+GC_URL = ("https://web.guardiacivil.es/pdflink/es/86a0ec60-fd87-11ef-8aca-6d0b3e4c7555/"
+          "Procedimiento-de-ingreso-directo-en-la-Escala-de-Cabos-y-Guardias-de-la-Guardia-Civil.pdf?themeconfigpath=%2Fsites%2FguardiaCivil%2F.themeconfig")
+# Formato de las preguntas, observado en los cuestionarios oficiales de 2022 a 2026
+GC_STYLE = (
+    "Formato del examen de conocimientos de la Guardia Civil: preguntas tipo test de 4 opciones con una sola correcta. "
+    "El enunciado empieza nombrando la norma o la materia, como un título, y sigue con la pregunta: «Carta de las Naciones Unidas. Todo Miembro de las Naciones Unidas que haya violado repetidamente los Principios contenidos en esta Carta podrá ser expulsado de la Organización a recomendación…:», "
+    "«Pacto Internacional de Derechos Civiles y Políticos. En relación con el Comité de Derechos Humanos, señale la proposición INCORRECTA.». "
+    "Son muy frecuentes «Señale la proposición CORRECTA» y «Señale la proposición INCORRECTA», con esa palabra en mayúsculas. "
+    "Las opciones reproducen casi literalmente el texto de la norma, y las que no son correctas cambian un solo dato (una cifra, un órgano, un plazo). "
+    "Las cifras de las opciones se escriben con letra («Siete.», «Dieciocho.»). El examen oficial tiene 100 preguntas y 5 de reserva."
+)
+
+
+def guardia_civil(work):
+    """Los 25 temas, tal como los relaciona el portal de la Guardia Civil (solo los títulos)."""
+    pdf = os.path.join(work, "guardia-civil.pdf")
+    if not os.path.exists(pdf) or os.path.getsize(pdf) < 5000:
+        subprocess.run(["curl", "-sS", "-m", "90", "-L", "-A", "Mozilla/5.0", "-o", pdf, GC_URL], check=True)
+    subprocess.run(["pdftotext", "-layout", pdf, pdf[:-4] + ".txt"], check=True, stderr=subprocess.DEVNULL)
+    topics = []
+    for l in (x.strip() for x in open(pdf[:-4] + ".txt", encoding="utf-8", errors="replace").read().split("\n")):
+        m = re.match(r"^TEMA\s+(\d+)\.-\s*(.+)$", l)
+        if m:
+            topics.append({"n": int(m.group(1)), "text": m.group(2)})
+        elif topics and l and l == l.upper() and re.search(r"[A-ZÁÉÍÓÚÑ]{4}", l) and len(topics) < 25:
+            topics[-1]["text"] += " " + l  # título partido en dos líneas
+    for t in topics:  # de MAYÚSCULAS a frase: «Derecho civil.», «Ministerio del Interior. Ministerio de Defensa.»
+        text = re.sub(r"(^|\.\s+)(\w)", lambda m: m.group(1) + m.group(2).upper(), t["text"].lower())
+        for w in ("Interior", "Defensa", "Unión Europea", "Guardia Civil"):
+            text = re.sub(w, w, text, flags=re.I)
+        t["text"] = text if text.endswith(".") else text + "."
+    return [{"name": "", "topics": topics}]
+
+
 AGE = "BOE-A-2026-24839"  # convocatoria conjunta de 24 de noviembre de 2026
 AGE_RES = "Resolución de 24 de noviembre de 2026, de la Secretaría de Estado de Función Pública (BOE de 26 de noviembre de 2026)"
 JUS = "BOE-A-2025-27053"  # Orden PJC/1549/2025, de 22 de diciembre
@@ -99,6 +134,9 @@ SOURCES = [
     justicia("a", "Cuerpo de Gestión Procesal y Administrativa", "justicia-gestion-2025", "A2"),
     justicia("b", "Cuerpo de Tramitación Procesal y Administrativa", "justicia-tramitacion-2025", "C1"),
     justicia("c", "Cuerpo de Auxilio Judicial", "justicia-auxilio-2025", "C2"),
+    dict(id="guardia-civil-cabos-y-guardias", title="Guardia Civil · Escala de Cabos y Guardias", body="Ministerio del Interior", group="C1", year="2026", part="Ingreso directo",
+         resolution="Resolución de 26 de junio de 2019, de la Dirección General de la Guardia Civil, y sus modificaciones (títulos de los 25 temas según el portal de la Guardia Civil)",
+         source=GC_URL, instructions=GC_STYLE, load=guardia_civil),
     dict(id="policia-nacional-escala-basica-2026", title="Policía Nacional · Escala Básica (Policía)", body="Ministerio del Interior", group="C1", year="2026", part="Oposición libre",
          resolution="Resolución de 7 de julio de 2026, de la Dirección General de la Policía (BOE de 10 de julio de 2026)",
          source="https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-15055",
@@ -117,7 +155,8 @@ def main(work):
             sections[0]["name"] = ""
         entry = {k: src[k] for k in ("id", "title", "part", "group", "year", "body")} | {"regime": "Funcionari", "topics": n}
         index.append(entry)
-        json.dump({**entry, "source": src["source"], "resolution": src["resolution"], "sections": sections},
+        extra = {"instructions": src["instructions"]} if src.get("instructions") else {}
+        json.dump({**entry, **extra, "source": src["source"], "resolution": src["resolution"], "sections": sections},
                   open(os.path.join(OUT, "g", src["id"] + ".json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
         print(f"{src['id']}: {n} temas ·", " | ".join(f"{s['name'][:28]} ({len(s['topics'])})" for s in sections))
     json.dump({"entries": index}, open(os.path.join(OUT, "extra.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
