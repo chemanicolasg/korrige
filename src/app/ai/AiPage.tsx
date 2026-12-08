@@ -906,7 +906,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         <div className="grid grid-cols-2 gap-3">
           <Field
             label={kind === "supuesto" ? tr("Preguntas") : tr("Cantidad")}
-            hint={kind === "test" ? tr("Máximo {n}. Cada {b} preguntas gastan un uso y tardan alrededor de un minuto.", { n: max, b: BATCH }) : tr("Máximo {n}", { n: max })}
+            hint={kind === "test" ? tr("Máximo {n}. Cada {b} preguntas gastan un uso y tardan unos dos minutos.", { n: max, b: BATCH }) : tr("Máximo {n}", { n: max })}
           >
             <input
               type="number"

@@ -462,7 +462,7 @@ export const ca: Record<string, string> = {
   "Exámenes en línea": "Exàmens en línia",
   "Se han generado {n} preguntas antes del error.": "S’han generat {n} preguntes abans de l’error.",
   "Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.": "S’han generat {n} de les {t} preguntes demanades: el temari triat no dona per a més sense repetir-se.",
-  "Máximo {n}. Cada {b} preguntas gastan un uso y tardan alrededor de un minuto.": "Màxim {n}. Cada {b} preguntes gasten un ús i triguen al voltant d’un minut.",
+  "Máximo {n}. Cada {b} preguntas gastan un uso y tardan unos dos minutos.": "Màxim {n}. Cada {b} preguntes gasten un ús i triguen uns dos minuts.",
   "Generando… {d} de {t}": "Generant… {d} de {t}",
 };
 
@@ -929,6 +929,6 @@ export const en: Record<string, string> = {
   "Exámenes en línea": "Online exams",
   "Se han generado {n} preguntas antes del error.": "{n} questions were generated before the error.",
   "Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.": "{n} of the {t} requested questions were generated: the chosen syllabus does not allow more without repeating.",
-  "Máximo {n}. Cada {b} preguntas gastan un uso y tardan alrededor de un minuto.": "Maximum {n}. Every {b} questions use one credit and take about a minute.",
+  "Máximo {n}. Cada {b} preguntas gastan un uso y tardan unos dos minutos.": "Maximum {n}. Every {b} questions use one credit and take about two minutes.",
   "Generando… {d} de {t}": "Generating… {d} of {t}",
 };
