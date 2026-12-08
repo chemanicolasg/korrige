@@ -278,6 +278,7 @@ export const ca: Record<string, string> = {
   '{n} intentos por alumno': '{n} intents per alumne',
   '¿Quitar a {name} de la lista? Sus resultados se conservan, pero su código dejará de funcionar.': 'Vols treure {name} de la llista? Els seus resultats es conserven, però el seu codi deixarà de funcionar.',
   'Quitar': 'Treu',
+  '1 intento por alumno': '1 intent per alumne',
 };
 
 export const en: Record<string, string> = {
@@ -559,4 +560,5 @@ export const en: Record<string, string> = {
   '{n} intentos por alumno': '{n} attempts per student',
   '¿Quitar a {name} de la lista? Sus resultados se conservan, pero su código dejará de funcionar.': 'Remove {name} from the list? Their results are kept, but their code will stop working.',
   'Quitar': 'Remove',
+  '1 intento por alumno': '1 attempt per student',
 };

@@ -369,7 +369,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700" data-testid="quiz-roster-info">
           <span>
             {tr("Solo alumnos de la lista")}
-            {quiz.group_filter ? ` (${quiz.group_filter})` : ""} · {quiz.max_attempts ? tr("{n} intentos por alumno", { n: quiz.max_attempts }) : tr("Intentos sin límite")} · {tr("Han contestado {a} de {n}", { a: allowed.length - missing.length, n: allowed.length })}
+            {quiz.group_filter ? ` (${quiz.group_filter})` : ""} · {quiz.max_attempts === 1 ? tr("1 intento por alumno") : quiz.max_attempts ? tr("{n} intentos por alumno", { n: quiz.max_attempts }) : tr("Intentos sin límite")} · {tr("Han contestado {a} de {n}", { a: allowed.length - missing.length, n: allowed.length })}
           </span>
           <button
             className="btn btn-sm"
