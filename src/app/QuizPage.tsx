@@ -7,7 +7,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ErrorBox, Logo, Spinner } from '../components/ui';
-import { ENABLED_LOCALES, LOCALE_NAMES, LOCALE_PATH, Locale, detectLocale, saveLocale } from '../i18n';
+import { ENABLED_LOCALES, LOCALE_NAMES, LOCALE_PATH, Locale, detectLocale, saveLocale, studentLocale } from '../i18n';
 import type { Grading } from '../lib/ai';
 import { Answer, AttemptView, PublicQuestion, PublicQuiz, cleanPin, cleanQuizCode, fetchAttempt, fetchQuiz, gradeAttempt, submitQuiz } from '../lib/quiz';
 
@@ -664,7 +664,12 @@ export default function QuizPage() {
     setData(null);
     setError('');
     fetchQuiz(code, pin)
-      .then((d) => alive && setData(d))
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        // el idioma del curso manda mientras el alumno no haya elegido otro
+        if ('lang' in d) setLocale(studentLocale(d.lang));
+      })
       .catch(() => alive && setError(STR[detectLocale()].error));
     return () => {
       alive = false;

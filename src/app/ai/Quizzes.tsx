@@ -239,7 +239,7 @@ type Course = { id: string; name: string } | null;
  * Alumnos. Dentro de un curso: sus matriculados (añadir a alguien lo matricula; si ya estaba en la
  * lista de la organización, conserva su código). Fuera de un curso: toda la lista de la organización.
  */
-function Students({ all, enrollments, course, courseFolder, quizzes, onBack, onChanged, onFolderChanged }: { all: Student[]; enrollments: Enrollment[]; course: Course; courseFolder: AiFolder | null; quizzes: Quiz[]; onBack: () => void; onChanged: () => Promise<void>; onFolderChanged: () => Promise<void> }) {
+function Students({ all, enrollments, course, courseFolder, folders, items, quizzes, onBack, onChanged, onFolderChanged }: { all: Student[]; enrollments: Enrollment[]; course: Course; courseFolder: AiFolder | null; folders: AiFolder[]; items: AiItem[]; quizzes: Quiz[]; onBack: () => void; onChanged: () => Promise<void>; onFolderChanged: () => Promise<void> }) {
   const { db, org } = useSession();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -300,7 +300,7 @@ function Students({ all, enrollments, course, courseFolder, quizzes, onBack, onC
         </button>
       </div>
       {course && <p className="text-sm text-slate-600">{tr("Estos son los alumnos matriculados en este curso: solo ellos pueden entrar en sus exámenes «solo para la lista».")}</p>}
-      {courseFolder && <PortalBox course={courseFolder} students={students} onChanged={onFolderChanged} />}
+      {courseFolder && <PortalBox course={courseFolder} students={students} folders={folders} items={items} onChanged={onFolderChanged} />}
       <Notice>{tr("Cada alumno tiene un código personal de 6 caracteres. Con él entra en los exámenes que sean solo para la lista: así sabes quién contesta y puedes limitar los intentos. El mismo código le vale para todos sus exámenes.")}</Notice>
       <ErrorBox error={error} />
       <form onSubmit={add} className="card space-y-3 p-5">
@@ -702,7 +702,7 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   if (!quizzes) return error ? <ErrorBox error={error} onRetry={load} /> : <Spinner />;
   const mine = courseStudents(students, enrollments, course?.id);
   if (current) return <QuizDetail quiz={current} students={courseStudents(students, enrollments, current.course_id)} onBack={() => setOpenId(null)} onChanged={load} />;
-  if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} quizzes={quizzes} onBack={() => setRoster(false)} onChanged={load} onFolderChanged={onFolderChanged} />;
+  if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} folders={folders} items={items} quizzes={quizzes} onBack={() => setRoster(false)} onChanged={load} onFolderChanged={onFolderChanged} />;
   if (mock)
     return (
       <MockForm

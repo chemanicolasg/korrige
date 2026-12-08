@@ -180,7 +180,7 @@ Deno.serve(async (req) => {
             .in("id", r.material_ids),
           db
             .from("ai_folders")
-            .select("id, parent_id, name, instructions")
+            .select("id, parent_id, name, instructions, lang")
             .eq("org_id", r.org_id),
           db
             .from("ai_settings")
@@ -201,7 +201,18 @@ Deno.serve(async (req) => {
       const chain = folderChain(folders, r.folder_id);
       if (r.folder_id && !chain.length)
         return json(req, 404, { ok: false, error: "folder_not_found" });
-      const standing = standingInstructions(settings?.instructions ?? "", chain);
+      // idioma del curso: si el profesor lo ha fijado, las preguntas salen en ese idioma
+      const language = { ca: "catalán", es: "castellano", en: "inglés" }[
+        String((chain[0] as { lang?: string } | undefined)?.lang ?? "")
+      ];
+      const standing = [
+        standingInstructions(settings?.instructions ?? "", chain),
+        language
+          ? `- Idioma del curso: escribe los enunciados, las opciones y las explicaciones en ${language}, aunque el temario esté en otro idioma. La cita literal se copia tal cual, en el idioma del temario.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
 
       // ejemplos de estilo: los de la carpeta primero, luego los de cada nivel superior y los generales
       const { data: styles } = await db

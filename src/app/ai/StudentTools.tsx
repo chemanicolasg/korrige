@@ -2,7 +2,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiFolder, AiItem } from "../../lib/ai";
+import { AiFolder, AiItem, folderSubtree } from "../../lib/ai";
 import { pickRandom } from "../../lib/official";
 import { PracticeSession, Quiz, QuizAttempt, Student, practiceUrl, quizQuestions, studentStats } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
@@ -122,7 +122,7 @@ export function StudentProfile({ student, quizzes, onBack }: { student: Student;
 }
 
 /** Abre o cierra el portal del alumno de un curso y da los enlaces. */
-export function PortalBox({ course, students, onChanged }: { course: AiFolder; students: Student[]; onChanged: () => Promise<void> }) {
+export function PortalBox({ course, students, folders, items, onChanged }: { course: AiFolder; students: Student[]; folders: AiFolder[]; items: AiItem[]; onChanged: () => Promise<void> }) {
   const { db } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -140,6 +140,22 @@ export function PortalBox({ course, students, onChanged }: { course: AiFolder; s
       setBusy(false);
     }
   }
+  // temas del curso con preguntas tipo test: el profesor decide cuáles se pueden practicar
+  const topics = useMemo(() => {
+    const sub = folderSubtree(folders, course.id);
+    const count = new Map<string, number>();
+    for (const i of items) if (i.kind === "test" && i.folder_id && i.folder_id !== course.id && sub.has(i.folder_id)) count.set(i.folder_id, (count.get(i.folder_id) ?? 0) + 1);
+    return folders.filter((f) => count.has(f.id)).map((f) => ({ ...f, n: count.get(f.id) as number })).sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+  }, [folders, items, course.id]);
+  const set = async (id: string, patch: Record<string, unknown>) => {
+    setError("");
+    try {
+      await db.update("ai_folders", { id }, patch);
+      await onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const copy = async (what: string, text: string) => {
     await navigator.clipboard.writeText(text);
     setCopied(what);
@@ -157,6 +173,34 @@ export function PortalBox({ course, students, onChanged }: { course: AiFolder; s
       </div>
       <p className="mt-1 text-sm text-slate-600">{tr("Con el portal abierto, cada alumno del curso entra con su código personal: ve los exámenes que tiene pendientes y puede practicar con test al azar de los temas que elija, con las preguntas del banco del curso.")}</p>
       <ErrorBox error={error} />
+      <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">{tr("Idioma del curso")}</span>
+        <select className="input w-auto py-1.5" value={course.lang ?? ""} onChange={(e) => void set(course.id, { lang: e.target.value || null })} data-testid="course-lang">
+          <option value="">{tr("Automático (el del navegador del alumno)")}</option>
+          <option value="ca">Català</option>
+          <option value="es">Castellano</option>
+          <option value="en">English</option>
+        </select>
+        <span className="text-xs text-slate-500">{tr("Es el idioma de las páginas del alumno (él puede cambiarlo) y el de las preguntas que genere la IA en este curso.")}</span>
+      </label>
+      {course.practice && topics.length > 0 && (
+        <fieldset className="mt-4" data-testid="portal-topics">
+          <legend className="text-sm font-medium">{tr("Temas que pueden practicar")}</legend>
+          <p className="text-xs text-slate-500">{tr("Desmarca un tema para que sus preguntas no salgan en la práctica libre (por ejemplo, si aún no lo habéis dado).")}</p>
+          <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+            {topics.map((f) => (
+              <li key={f.id}>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-1" checked={!f.practice_off} onChange={(e) => void set(f.id, { practice_off: !e.target.checked })} />
+                  <span>
+                    {f.name} <span className="text-xs text-slate-500">({f.n})</span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
       {course.practice && url && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
           <a href={url} target="_blank" rel="noreferrer" className="break-all font-mono text-brand-800 underline">

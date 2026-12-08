@@ -35,6 +35,10 @@ export interface AiFolder extends FolderNode {
   /** Portal del alumno abierto en este curso, y su código (korrige.es/p/CÓDIGO). */
   practice?: boolean;
   practice_code?: string | null;
+  /** Tema que el profesor ha quitado de la práctica libre. */
+  practice_off?: boolean;
+  /** Idioma del curso: el de las páginas del alumno y el de las preguntas que genera la IA. */
+  lang?: 'es' | 'ca' | 'en' | null;
   /** Formato del examen oficial, para los simulacros. */
   exam_format?: { questions?: number; minutes?: number; penalty?: number } | null;
   created_at: string;

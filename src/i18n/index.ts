@@ -38,6 +38,20 @@ export function detectLocale(): Locale {
   return 'es';
 }
 
+/**
+ * Idioma de las páginas del alumno: el que él haya elegido alguna vez; si no, el que el profesor
+ * ha fijado para el curso; si no, el del navegador.
+ */
+export function studentLocale(courseLang: string | null | undefined): Locale {
+  try {
+    const chosen = new URLSearchParams(location.search).get('lang') ?? localStorage.getItem('korrige-lang');
+    if (chosen && (ENABLED_LOCALES as string[]).includes(chosen)) return chosen as Locale;
+  } catch {
+    /* sin almacenamiento */
+  }
+  return courseLang && (ENABLED_LOCALES as string[]).includes(courseLang) ? (courseLang as Locale) : detectLocale();
+}
+
 export function saveLocale(l: Locale) {
   try {
     localStorage.setItem('korrige-lang', l);

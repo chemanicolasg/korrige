@@ -426,6 +426,11 @@ export const ca: Record<string, string> = {
   'Test de práctica': 'Tests de pràctica',
   'Todavía no ha hecho nada': 'Encara no ha fet res',
   'Últimas notas': 'Últimes notes',
+  "Idioma del curso": "Idioma del curs",
+  "Automático (el del navegador del alumno)": "Automàtic (el del navegador de l’alumne)",
+  "Es el idioma de las páginas del alumno (él puede cambiarlo) y el de las preguntas que genere la IA en este curso.": "És l’idioma de les pàgines de l’alumne (ell el pot canviar) i el de les preguntes que generi la IA en aquest curs.",
+  "Temas que pueden practicar": "Temes que poden practicar",
+  "Desmarca un tema para que sus preguntas no salgan en la práctica libre (por ejemplo, si aún no lo habéis dado).": "Desmarca un tema perquè les seves preguntes no surtin a la pràctica lliure (per exemple, si encara no l’heu fet).",
 };
 
 export const en: Record<string, string> = {
@@ -855,4 +860,9 @@ export const en: Record<string, string> = {
   'Test de práctica': 'Practice tests',
   'Todavía no ha hecho nada': 'Nothing done yet',
   'Últimas notas': 'Latest marks',
+  "Idioma del curso": "Course language",
+  "Automático (el del navegador del alumno)": "Automatic (the student’s browser language)",
+  "Es el idioma de las páginas del alumno (él puede cambiarlo) y el de las preguntas que genere la IA en este curso.": "It is the language of the student pages (they can change it) and of the questions the AI generates in this course.",
+  "Temas que pueden practicar": "Topics they can practise",
+  "Desmarca un tema para que sus preguntas no salgan en la práctica libre (por ejemplo, si aún no lo habéis dado).": "Untick a topic so its questions do not come up in free practice (for example, if you have not covered it yet).",
 };

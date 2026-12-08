@@ -6,7 +6,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ErrorBox, Logo, Spinner } from '../components/ui';
-import { ENABLED_LOCALES, LOCALE_NAMES, LOCALE_PATH, Locale, detectLocale, saveLocale } from '../i18n';
+import { ENABLED_LOCALES, LOCALE_NAMES, LOCALE_PATH, Locale, detectLocale, saveLocale, studentLocale } from '../i18n';
 import { PracticeInfo, PracticeResult, PracticeStart, cleanPin, cleanQuizCode, fetchPractice, startPractice, submitPractice } from '../lib/quiz';
 
 type Home = Extract<PracticeInfo, { status: 'ok' }>;
@@ -36,6 +36,10 @@ const STR = {
     practice: 'Practicar',
     practiceHelp: 'Un test al azar con preguntas de los temas que elijas. No cuenta para nota: es para entrenar.',
     noQuestions: 'Todavía no hay preguntas para practicar en este curso.',
+    failedTitle: 'Repasar mis fallos',
+    failedHelp: (n: number) => (n === 1 ? 'Tienes 1 pregunta pendiente: la fallaste o la dejaste en blanco la última vez que te salió.' : `Tienes ${n} preguntas pendientes: las fallaste o las dejaste en blanco la última vez que te salieron.`),
+    failedNone: 'No tienes fallos pendientes. Cuando falles una pregunta, aparecerá aquí para repasarla.',
+    failedGo: 'Repasar',
     allTopics: 'Todos los temas',
     loose: 'Preguntas generales',
     howMany: 'Preguntas',
@@ -85,6 +89,10 @@ const STR = {
     practice: 'Practica',
     practiceHelp: 'Un test a l’atzar amb preguntes dels temes que triïs. No compta per a nota: és per entrenar.',
     noQuestions: 'Encara no hi ha preguntes per practicar en aquest curs.',
+    failedTitle: 'Repassa els meus errors',
+    failedHelp: (n: number) => (n === 1 ? 'Tens 1 pregunta pendent: la vas fallar o la vas deixar en blanc l’última vegada que et va sortir.' : `Tens ${n} preguntes pendents: les vas fallar o les vas deixar en blanc l’última vegada que et van sortir.`),
+    failedNone: 'No tens errors pendents. Quan fallis una pregunta, apareixerà aquí per repassar-la.',
+    failedGo: 'Repassa',
     allTopics: 'Tots els temes',
     loose: 'Preguntes generals',
     howMany: 'Preguntes',
@@ -134,6 +142,10 @@ const STR = {
     practice: 'Practise',
     practiceHelp: 'A random test with questions from the topics you choose. It does not count: it is for training.',
     noQuestions: 'There are no questions to practise in this course yet.',
+    failedTitle: 'Review my mistakes',
+    failedHelp: (n: number) => (n === 1 ? 'You have 1 pending question: you got it wrong or left it blank the last time it came up.' : `You have ${n} pending questions: you got them wrong or left them blank the last time they came up.`),
+    failedNone: 'You have no pending mistakes. When you miss a question, it will appear here for review.',
+    failedGo: 'Review',
     allTopics: 'All topics',
     loose: 'General questions',
     howMany: 'Questions',
@@ -274,12 +286,12 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
   const total = topics.reduce((n, x) => n + x.n, 0) + home.loose;
   const sizes = [...new Set([10, 20, 30, 50, ...(official ? [official] : [])])].sort((a, b) => a - b);
 
-  async function start(e: FormEvent) {
-    e.preventDefault();
+  async function start(e: FormEvent | null, mode: 'azar' | 'fallos' = 'azar') {
+    e?.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const r = await startPractice(code, pin, picked, count);
+      const r = mode === 'fallos' ? await startPractice(code, pin, [], Math.min(home.failed, 30), 'fallos') : await startPractice(code, pin, picked, count);
       if (r.status === 'ok') {
         setRun(r);
         window.scrollTo({ top: 0 });
@@ -376,6 +388,17 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
           </form>
         )}
       </section>
+      <section className="card flex flex-wrap items-center gap-3 p-5" data-testid="practice-failed">
+        <div className="mr-auto min-w-0">
+          <h2 className="text-lg font-semibold">{t.failedTitle}</h2>
+          <p className="mt-1 text-sm text-slate-600">{home.failed ? t.failedHelp(home.failed) : t.failedNone}</p>
+        </div>
+        {home.failed > 0 && (
+          <button className="btn-primary" disabled={busy} onClick={() => void start(null, 'fallos')}>
+            {t.failedGo}
+          </button>
+        )}
+      </section>
       <section className="card p-5" data-testid="practice-progress">
         <h2 className="text-lg font-semibold">{t.progress}</h2>
         {!home.history.length ? (
@@ -437,7 +460,11 @@ export default function PracticePage() {
   const load = useCallback(() => {
     setError('');
     fetchPractice(code, pin)
-      .then(setData)
+      .then((d) => {
+        setData(d);
+        // el idioma del curso manda mientras el alumno no haya elegido otro
+        if ('lang' in d) setLocale(studentLocale(d.lang));
+      })
       .catch(() => setError(STR[detectLocale()].error));
   }, [code, pin]);
   useEffect(() => {

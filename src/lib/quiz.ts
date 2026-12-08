@@ -102,6 +102,8 @@ export interface PublicQuestion {
 }
 interface QuizInfo {
   title: string;
+  /** Idioma del curso, si el profesor lo ha fijado. */
+  lang?: string | null;
   org: string;
   access: 'open' | 'roster';
   student: { name: string; group: string } | null;
@@ -117,7 +119,7 @@ interface QuizInfo {
 /** Lo que recibe la página del alumno. */
 export type PublicQuiz =
   | { status: 'not_found' }
-  | { status: 'need_pin'; title: string; org: string }
+  | { status: 'need_pin'; title: string; org: string; lang?: string | null }
   | { status: 'bad_pin'; title: string }
   | (QuizInfo & { status: 'closed' | 'no_attempts'; questions?: PublicQuestion[] })
   | (QuizInfo & { status: 'open'; questions: PublicQuestion[] });
@@ -325,16 +327,19 @@ export interface PracticeSession {
 }
 export type PracticeInfo =
   | { status: 'not_found' }
-  | { status: 'need_pin' | 'bad_pin'; course: string; org: string }
+  | { status: 'need_pin' | 'bad_pin'; course: string; org: string; lang?: string | null }
   | {
       status: 'ok';
       course: string;
+      lang?: string | null;
       org: string;
       student: { name: string; group: string };
       exam_format: ExamFormat | null;
       topics: { id: string; name: string; n: number }[];
       /** Preguntas que están en el curso sin tema. */
       loose: number;
+      /** Preguntas que falló o dejó en blanco la última vez que le salieron. */
+      failed: number;
       quizzes: { code: string; title: string; questions: number; minutes: number | null; max_attempts: number | null; used: number; best: number | null }[];
       history: { at: string; n: number; ok: number; score: number }[];
       by_topic: { topic: string; n: number; ok: number }[];
@@ -346,7 +351,7 @@ export type PracticeResult =
 
 export const practiceUrl = (code: string, pin = '') => `${typeof location === 'undefined' ? 'https://korrige.es' : location.origin}/p/${code}${pin ? `/${pin}` : ''}`;
 export const fetchPractice = (code: string, pin: string) => publicRpc<PracticeInfo>('practice_info', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin) || null });
-export const startPractice = (code: string, pin: string, folders: string[], n: number) => publicRpc<PracticeStart>('practice_start', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin), p_folders: folders, p_n: n });
+export const startPractice = (code: string, pin: string, folders: string[], n: number, mode: 'azar' | 'fallos' = 'azar') => publicRpc<PracticeStart>('practice_start', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin), p_folders: folders, p_n: n, p_mode: mode });
 export const submitPractice = (code: string, pin: string, session: string, answers: (number | null)[]) => publicRpc<PracticeResult>('practice_submit', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin), p_session: session, p_answers: answers });
 
 // ---------------------------------------------------------------------------
