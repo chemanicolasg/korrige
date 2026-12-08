@@ -355,7 +355,7 @@ export const ca: Record<string, string> = {
   'Buscar: mossos, auxiliar, justicia, policía, infermeria…': 'Cerca: mossos, auxiliar, justícia, policia, infermeria…',
   'Para cualquier oposición o examen que no esté en el catálogo: copia el programa de la convocatoria o el índice de temas y pégalo aquí. Cada tema tiene que empezar por «Tema 1», «Tema 2»… o por «1.», «2.»…': 'Per a qualsevol oposició o examen que no sigui al catàleg: copia el programa de la convocatòria o l’índex de temes i enganxa’l aquí. Cada tema ha de començar per «Tema 1», «Tema 2»… o per «1.», «2.»…',
   'Policía local 2027': 'Policia local 2027',
-  'Programas oficiales de oposiciones: Generalitat de Catalunya, Mossos d’Esquadra, Administración del Estado, Justicia y Policía Nacional. Elige el vuestro y el curso se crea con todos sus temas.': 'Programes oficials d’oposicions: Generalitat de Catalunya, Mossos d’Esquadra, Administració de l’Estat, Justícia i Policia Nacional. Tria el vostre i el curs es crea amb tots els seus temes.',
+  'Programas oficiales de oposiciones: Generalitat de Catalunya, Mossos, Bombers, Administración del Estado, Justicia, Hacienda, Seguridad Social, Policía Nacional y Guardia Civil. Elige el vuestro y el curso se crea con todos sus temas.': 'Programes oficials d’oposicions: Generalitat de Catalunya, Mossos, Bombers, Administració de l’Estat, Justícia, Hisenda, Seguretat Social, Policia Nacional i Guàrdia Civil. Tria el vostre i el curs es crea amb tots els seus temes.',
   'Un curso vacío, para cualquier examen tipo test. Los temas los creas tú después.': 'Un curs buit, per a qualsevol examen tipus test. Els temes els crees tu després.',
 };
 
@@ -715,6 +715,6 @@ export const en: Record<string, string> = {
   'Buscar: mossos, auxiliar, justicia, policía, infermeria…': 'Search: mossos, auxiliar, justicia, policía, infermeria…',
   'Para cualquier oposición o examen que no esté en el catálogo: copia el programa de la convocatoria o el índice de temas y pégalo aquí. Cada tema tiene que empezar por «Tema 1», «Tema 2»… o por «1.», «2.»…': 'For any exam not in the catalogue: copy the programme from the call, or the list of topics, and paste it here. Each topic must start with “Tema 1”, “Tema 2”… or with “1.”, “2.”…',
   'Policía local 2027': 'Local police 2027',
-  'Programas oficiales de oposiciones: Generalitat de Catalunya, Mossos d’Esquadra, Administración del Estado, Justicia y Policía Nacional. Elige el vuestro y el curso se crea con todos sus temas.': 'Official exam programmes: Generalitat de Catalunya, Mossos d’Esquadra, Spanish State administration, Justice and National Police. Choose yours and the course is created with all its topics.',
+  'Programas oficiales de oposiciones: Generalitat de Catalunya, Mossos, Bombers, Administración del Estado, Justicia, Hacienda, Seguridad Social, Policía Nacional y Guardia Civil. Elige el vuestro y el curso se crea con todos sus temas.': 'Official exam programmes: Generalitat de Catalunya, Mossos, Bombers, Spanish State administration, Justice, Tax Agency, Social Security, National Police and Guardia Civil. Choose yours and the course is created with all its topics.',
   'Un curso vacío, para cualquier examen tipo test. Los temas los creas tú después.': 'An empty course, for any multiple-choice exam. You create the topics later.',
 };

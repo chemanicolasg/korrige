@@ -691,6 +691,10 @@ describe("catálogo de cursos", () => {
     expect(byId["justicia-auxilio-2025"]).toBe(26);
     expect(byId["policia-nacional-escala-basica-2026"]).toBe(45);
     expect(byId["guardia-civil-cabos-y-guardias"]).toBe(25);
+    expect(byId["bombers-generalitat-2026"]).toBe(34);
+    expect(byId["instituciones-penitenciarias-ayudantes-2026"]).toBe(50);
+    expect(byId["seguridad-social-administrativo-2025"]).toBe(36);
+    expect(byId["agentes-hacienda-publica-2025"]).toBe(32);
     // la Guardia Civil trae además el formato de sus preguntas, que se guarda como instrucciones del curso
     expect(JSON.parse(fs.readFileSync("public/catalogo/g/guardia-civil-cabos-y-guardias.json", "utf8")).instructions).toContain("INCORRECTA");
     for (const e of extra.entries) {

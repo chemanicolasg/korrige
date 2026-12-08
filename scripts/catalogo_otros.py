@@ -23,7 +23,7 @@ def boe_lines(ident, work):
     t = re.sub(r"<br\s*/?>", "\n", m.group(1) if m else s)
     t = re.sub(r"</(p|h\d|li|tr|div)>", "\n", t)
     t = html.unescape(re.sub(r"<[^>]+>", "", t))
-    return [re.sub(r"[ \t\xa0]+", " ", l).strip() for l in t.split("\n") if l.strip()]
+    return [re.sub(r"[ \t\xa0\u2003\u2002]+", " ", l).strip() for l in t.split("\n") if l.strip()]
 
 
 def dogc_lines(document_id, work):
@@ -55,13 +55,19 @@ def parse(lines, topic, section=None, multiline=False):
             if cur is None:
                 cur = {"name": "", "topics": []}
                 sections.append(cur)
-            last = {"n": int(m.group(1)), "text": m.group(2).strip()}
+            title = m.group(2).strip()
+            # en el DOGC el título del tema va en su línea y los epígrafes debajo: se separan con un punto
+            if multiline and title and title[-1] not in ".:;":
+                title += "."
+            last = {"n": int(m.group(1)), "text": title}
             cur["topics"].append(last)
         elif s:
             cur = {"name": s.group(1).strip().rstrip(".:"), "topics": []}
             sections.append(cur)
             last = None
         elif multiline and last is not None:
+            if not last["text"] and l[-1] not in ".:;":
+                l += "."  # el título venía en la línea siguiente a «Tema N»
             last["text"] = (last["text"] + " " + l).strip()
         elif multiline and cur is not None and not cur["topics"] and len(l) < 80:
             cur["name"] = (cur["name"] + " · " + l).strip(" ·")  # subtítulo de la parte
@@ -106,7 +112,7 @@ AGE = "BOE-A-2026-24839"  # convocatoria conjunta de 24 de noviembre de 2026
 AGE_RES = "Resolución de 24 de noviembre de 2026, de la Secretaría de Estado de Función Pública (BOE de 26 de noviembre de 2026)"
 JUS = "BOE-A-2025-27053"  # Orden PJC/1549/2025, de 22 de diciembre
 JUS_RES = "Orden PJC/1549/2025, de 22 de diciembre (BOE de 30 de diciembre de 2025)"
-NUM, ROMAN, TEMA = r"^(\d{1,3})\.\s+(\S.*)$", r"^([IVX]{1,4}\.\s+\S.{2,90})$", r"^Tema\s+(\d{1,3})\.\s*(\S.*)$"
+NUM, ROMAN, TEMA = r"^(\d{1,3})\.\s+(\S.*)$", r"^([IVX]{1,4}\.\s+\S.{2,170})$", r"^Tema\s+(\d{1,3})\.\s*(\S.*)$"
 
 
 def age(anexo, title, ident, group):
@@ -134,6 +140,20 @@ SOURCES = [
     justicia("a", "Cuerpo de Gestión Procesal y Administrativa", "justicia-gestion-2025", "A2"),
     justicia("b", "Cuerpo de Tramitación Procesal y Administrativa", "justicia-tramitacion-2025", "C1"),
     justicia("c", "Cuerpo de Auxilio Judicial", "justicia-auxilio-2025", "C2"),
+    dict(id="bombers-generalitat-2026", title="Bombers de la Generalitat · Bomber/a de primera (escala tècnica)", body="Generalitat de Catalunya · Departament d'Interior i Seguretat Pública", group="C1", year="2026",
+         part="Prova de coneixements", resolution="Resolució ISP/2428/2026, de 13 de juliol (DOGC núm. 9709, de 16.7.2026)",
+         source="https://dogc.gencat.cat/ca/document-del-dogc/?documentId=1050067",
+         load=lambda w: parse(between(dogc_lines(1050067, w), r"^Programa de temes$", r"^\Z"), r"^Tema\s+(\d{1,2})[.:]\s*(.*)$", r"^(Temari (?:general|específic))$", multiline=True)),
+    dict(id="instituciones-penitenciarias-ayudantes-2026", title="Cuerpo de Ayudantes de Instituciones Penitenciarias", body="Ministerio del Interior", group="C1", year="2026", part="Acceso libre",
+         resolution="Resolución de 14 de junio de 2026, de la Subsecretaría (BOE de 18 de junio de 2026)", source="https://www.boe.es/diario_boe/txt.php?id=BOE-A-2026-13226",
+         load=lambda w: parse(between(boe_lines("BOE-A-2026-13226", w), r"^ANEXO I$", r"^ANEXO II$"), NUM, ROMAN)),
+    dict(id="seguridad-social-administrativo-2025", title="Cuerpo Administrativo de la Administración de la Seguridad Social", body="Seguridad Social", group="C1", year="2025", part="Acceso libre",
+         resolution="Convocatoria publicada en el BOE de 31 de diciembre de 2025", source="https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-27158",
+         load=lambda w: parse(between(boe_lines("BOE-A-2025-27158", w), r"^ANEXO I$", r"^ANEXO II$"), TEMA, r"^(Temario (?:general|específico).*)$")),
+    dict(id="agentes-hacienda-publica-2025", title="Agentes de la Hacienda Pública (Cuerpo General Administrativo)", body="Agencia Tributaria", group="C1", year="2025", part="Acceso libre",
+         resolution="Resolución de 22 de diciembre de 2025, de la Presidencia de la Agencia Estatal de Administración Tributaria (BOE de 30 de diciembre de 2025)",
+         source="https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-27056",
+         load=lambda w: parse(between(boe_lines("BOE-A-2025-27056", w), r"^ANEXO I$", r"^ANEXO II$"), TEMA, r"^((?!Tema |Programa|Materias|ANEXO).{5,120})$")),
     dict(id="guardia-civil-cabos-y-guardias", title="Guardia Civil · Escala de Cabos y Guardias", body="Ministerio del Interior", group="C1", year="2026", part="Ingreso directo",
          resolution="Resolución de 26 de junio de 2019, de la Dirección General de la Guardia Civil, y sus modificaciones (títulos de los 25 temas según el portal de la Guardia Civil)",
          source=GC_URL, instructions=GC_STYLE, load=guardia_civil),

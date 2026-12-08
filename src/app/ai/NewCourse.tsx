@@ -153,7 +153,7 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
           </form>
         ) : mode === "catalogo" ? (
           <div className="space-y-3">
-            <p className="text-sm text-slate-600">{tr("Programas oficiales de oposiciones: Generalitat de Catalunya, Mossos d’Esquadra, Administración del Estado, Justicia y Policía Nacional. Elige el vuestro y el curso se crea con todos sus temas.")}</p>
+            <p className="text-sm text-slate-600">{tr("Programas oficiales de oposiciones: Generalitat de Catalunya, Mossos, Bombers, Administración del Estado, Justicia, Hacienda, Seguridad Social, Policía Nacional y Guardia Civil. Elige el vuestro y el curso se crea con todos sus temas.")}</p>
             <div className="flex flex-wrap gap-2">
               <input className="input min-w-0 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Buscar: mossos, auxiliar, justicia, policía, infermeria…")} aria-label={tr("Buscar")} autoFocus />
               <select className="input w-auto" value={group} onChange={(e) => setGroup(e.target.value)} aria-label={tr("Grupo")}>
