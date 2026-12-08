@@ -179,6 +179,16 @@ export const ca: Record<string, string> = {
   'Elige al menos un documento del temario.': 'Tria almenys un document del temari.',
   'Esa carpeta ya no existe.': 'Aquesta carpeta ja no existeix.',
   'Has elegido demasiado temario para una sola vez. Desmarca algunos documentos o genera desde un tema concreto.': 'Has triat massa temari per a una sola vegada. Desmarca alguns documents o genera des d’un tema concret.',
+  'Preguntas tipo test teóricas': 'Preguntes tipus test teòriques',
+  'Preguntas tipo test prácticas (mini-supuesto)': 'Preguntes tipus test pràctiques (minisupòsit)',
+  'Supuesto práctico tipo test': 'Supòsit pràctic tipus test',
+  'Caso práctico de desarrollo': 'Cas pràctic de desenvolupament',
+  'Enunciado corto y directo que pide un dato del temario.': 'Enunciat curt i directe que demana una dada del temari.',
+  'Cada pregunta plantea una situación breve y pide aplicar la norma.': 'Cada pregunta planteja una situació breu i demana aplicar la norma.',
+  'Un caso con varias situaciones y sus preguntas tipo test, como el segundo ejercicio oficial.': 'Un cas amb diverses situacions i les seves preguntes tipus test, com el segon exercici oficial.',
+  'El alumno redacta la respuesta y se corrige en «Corregir».': 'L’alumne redacta la resposta i es corregeix a «Corregir».',
+  'Preguntas': 'Preguntes',
+  'Supuestos tipo test': 'Supòsits tipus test',
 };
 
 export const en: Record<string, string> = {
@@ -361,4 +371,14 @@ export const en: Record<string, string> = {
   'Elige al menos un documento del temario.': 'Choose at least one syllabus document.',
   'Esa carpeta ya no existe.': 'That folder no longer exists.',
   'Has elegido demasiado temario para una sola vez. Desmarca algunos documentos o genera desde un tema concreto.': 'You have selected too much syllabus for one go. Untick some documents or generate from a specific topic.',
+  'Preguntas tipo test teóricas': 'Theory multiple-choice questions',
+  'Preguntas tipo test prácticas (mini-supuesto)': 'Practical multiple-choice questions (short scenario)',
+  'Supuesto práctico tipo test': 'Multiple-choice case study',
+  'Caso práctico de desarrollo': 'Written case study',
+  'Enunciado corto y directo que pide un dato del temario.': 'A short, direct stem asking for one fact from the syllabus.',
+  'Cada pregunta plantea una situación breve y pide aplicar la norma.': 'Each question sets out a short situation and asks you to apply the rule.',
+  'Un caso con varias situaciones y sus preguntas tipo test, como el segundo ejercicio oficial.': 'A case with several situations and their multiple-choice questions, like the official second exercise.',
+  'El alumno redacta la respuesta y se corrige en «Corregir».': 'The student writes the answer and it is marked under “Grade”.',
+  'Preguntas': 'Questions',
+  'Supuestos tipo test': 'Multiple-choice case studies',
 };

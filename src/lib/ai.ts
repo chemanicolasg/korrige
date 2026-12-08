@@ -4,6 +4,7 @@ import type {
   CaseItem,
   ErrorType,
   Grading,
+  SupuestoItem,
   TestQuestion,
 } from "../../supabase/functions/_shared/ai";
 import {
@@ -15,7 +16,7 @@ import {
   standingInstructions,
 } from "../../supabase/functions/_shared/ai";
 
-export type { CaseItem, ErrorType, Grading, TestQuestion };
+export type { CaseItem, ErrorType, Grading, SupuestoItem, TestQuestion };
 export {
   MAX_CONTEXT_CHARS,
   MAX_MATERIAL_CHARS,
@@ -81,9 +82,9 @@ export interface AiItem {
   org_id: string;
   folder_id: string | null;
   material_id: string | null;
-  kind: "test" | "caso";
+  kind: "test" | "caso" | "supuesto";
   topic: string;
-  payload: CheckedQuestion | CaseItem;
+  payload: CheckedQuestion | CaseItem | SupuestoItem;
   created_at: string;
 }
 export interface AiGrading {
@@ -370,19 +371,35 @@ const LETTERS = "ABCDE";
 
 /** Preguntas y casos en texto plano, para copiar o descargar. */
 export function itemsAsText(items: AiItem[]): string {
+  const question = (label: string, q: CheckedQuestion) =>
+    [
+      `${label}. ${q.enunciado}`,
+      ...q.opciones.map((o, j) => `   ${LETTERS[j]}) ${o}`),
+      `   ${tr("Respuesta correcta")}: ${LETTERS[q.correcta]}`,
+      `   ${tr("Fundamento")}: ${q.fundamento}`,
+      q.explicacion ? `   ${tr("Explicación")}: ${q.explicacion}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
   return items
     .map((it, i) => {
-      if (it.kind === "test") {
-        const q = it.payload as CheckedQuestion;
+      if (it.kind === "test")
+        return question(String(i + 1), it.payload as CheckedQuestion);
+      if (it.kind === "supuesto") {
+        const s = it.payload as SupuestoItem;
+        let n = 0;
         return [
-          `${i + 1}. ${q.enunciado}`,
-          ...q.opciones.map((o, j) => `   ${LETTERS[j]}) ${o}`),
-          `   ${tr("Respuesta correcta")}: ${LETTERS[q.correcta]}`,
-          `   ${tr("Fundamento")}: ${q.fundamento}`,
-          q.explicacion ? `   ${tr("Explicación")}: ${q.explicacion}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n");
+          `${i + 1}. ${s.titulo}`,
+          "",
+          s.contexto,
+          ...s.situaciones.flatMap((x) => [
+            "",
+            x.titulo,
+            x.enunciado,
+            "",
+            ...x.preguntas.map((q) => question(`${i + 1}.${++n}`, q)),
+          ]),
+        ].join("\n");
       }
       const c = it.payload as CaseItem;
       return [

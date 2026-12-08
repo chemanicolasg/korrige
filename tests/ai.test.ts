@@ -11,6 +11,9 @@ import {
   folderChain,
   folderSubtree,
   standingInstructions,
+  OFFICIAL_STYLE,
+  SUPUESTO_SCHEMA,
+  SYSTEM_GENERATE,
 } from "../supabase/functions/_shared/ai";
 import {
   AiGrading,
@@ -44,6 +47,7 @@ describe("petición a la función ai", () => {
         folder_id: null,
         material_ids: [MAT],
         kind: "test",
+        practical: false,
         count: 10,
         options: 4,
         difficulty: "media",
@@ -156,6 +160,7 @@ describe("esquemas y prompts", () => {
       folder_id: null,
       material_ids: [MAT],
       kind: "test",
+      practical: false,
       count: 7,
       options: 3,
       difficulty: "dificil",
@@ -402,5 +407,98 @@ describe("IA · carpetas", () => {
     expect(r.ok && r.req.action === "generate" && r.req.material_ids).toEqual([
       MAT,
     ]);
+  });
+});
+
+describe("IA · formato de examen oficial", () => {
+  const base = {
+    action: "generate" as const,
+    org_id: ORG,
+    folder_id: null,
+    material_ids: [MAT],
+    options: 4,
+    difficulty: "media" as const,
+    instructions: "",
+  };
+  it("el estilo oficial va por defecto en las instrucciones del sistema", () => {
+    expect(SYSTEM_GENERATE).toContain(OFFICIAL_STYLE);
+    expect(OFFICIAL_STYLE).toContain("Supuesto práctico tipo test");
+  });
+  it("distingue preguntas teóricas, prácticas y supuesto", () => {
+    expect(
+      generatePrompt({ ...base, kind: "test", practical: false, count: 5 }),
+    ).toContain("teóricas");
+    expect(
+      generatePrompt({ ...base, kind: "test", practical: true, count: 5 }),
+    ).toContain("mini-supuesto");
+    const p = generatePrompt({
+      ...base,
+      kind: "supuesto",
+      practical: false,
+      count: 18,
+    });
+    expect(p).toContain("3 situaciones");
+    expect(p).toContain("18 preguntas");
+  });
+  it("valida el supuesto: entre 5 y 25 preguntas, y «practical» solo en test", () => {
+    const req = { ...base, kind: "supuesto", practical: true };
+    expect(parseRequest({ ...req, count: 4 })).toEqual({
+      ok: false,
+      error: "count",
+    });
+    expect(parseRequest({ ...req, count: 26 })).toEqual({
+      ok: false,
+      error: "count",
+    });
+    const r = parseRequest({ ...req, count: 12 });
+    expect(r.ok && r.req.action === "generate" && r.req.practical).toBe(false);
+    const t = parseRequest({ ...base, kind: "test", practical: true, count: 3 });
+    expect(t.ok && t.req.action === "generate" && t.req.practical).toBe(true);
+  });
+  it("el esquema del supuesto cumple las reglas de las salidas estructuradas", () => {
+    const walk = (o: unknown) => {
+      if (!o || typeof o !== "object") return;
+      const x = o as Record<string, unknown>;
+      if (x.type === "object") {
+        expect(x.additionalProperties).toBe(false);
+        expect(x.required).toEqual(Object.keys(x.properties as object));
+      }
+      Object.values(x).forEach(walk);
+    };
+    walk(SUPUESTO_SCHEMA);
+  });
+  it("exporta un supuesto con sus situaciones y preguntas numeradas", () => {
+    const q = {
+      enunciado: "¿Qué plazo tiene?",
+      opciones: ["Diez días", "Un mes"],
+      correcta: 0,
+      fundamento: "art. 1",
+      cita_literal: "",
+      explicacion: "",
+      tema: "",
+    };
+    const txt = itemsAsText([
+      {
+        id: "1",
+        org_id: ORG,
+        folder_id: null,
+        material_id: null,
+        kind: "supuesto",
+        topic: "",
+        created_at: "",
+        payload: {
+          titulo: "Beca denegada",
+          contexto: "La señora Alicia trabaja en el registro.",
+          situaciones: [
+            { titulo: "Situación 1", enunciado: "Llega una solicitud.", preguntas: [q] },
+            { titulo: "Situación 2", enunciado: "Falta un documento.", preguntas: [q] },
+          ],
+          tema: "",
+        },
+      },
+    ]);
+    expect(txt).toContain("1. Beca denegada");
+    expect(txt).toContain("Situación 2");
+    expect(txt).toContain("1.2. ¿Qué plazo tiene?");
   });
 });

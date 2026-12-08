@@ -31,6 +31,7 @@ import {
   MATERIAL_COLUMNS,
   MAX_CONTEXT_CHARS,
   MAX_MATERIAL_CHARS,
+  SupuestoItem,
   aiErrorMessage,
   folderChain,
   folderSubtree,
@@ -45,6 +46,7 @@ import {
 import { useSession } from "../AuthContext";
 
 type Tab = "materiales" | "generar" | "corregir" | "resultados";
+type What = "teorica" | "practica" | "supuesto" | "caso";
 const LETTERS = "ABCDE";
 const TONE: Record<
   Level,
@@ -573,7 +575,7 @@ function Materials({ ctx }: { ctx: Ctx }) {
 // Generar
 // ---------------------------------------------------------------------------
 
-function QuestionCard({ n, q }: { n: number; q: CheckedQuestion }) {
+function QuestionCard({ n, q }: { n: number | string; q: CheckedQuestion }) {
   return (
     <div>
       <p className="font-medium text-ink">
@@ -619,6 +621,30 @@ function QuestionCard({ n, q }: { n: number; q: CheckedQuestion }) {
       {q.explicacion && (
         <p className="mt-1.5 text-sm text-slate-600">{q.explicacion}</p>
       )}
+    </div>
+  );
+}
+
+/** Supuesto práctico tipo test: planteamiento, situaciones y las preguntas de cada una. */
+function SupuestoCard({ s }: { s: SupuestoItem }) {
+  let n = 0;
+  return (
+    <div className="space-y-3" data-testid="ai-supuesto">
+      <p className="font-semibold text-ink">{s.titulo}</p>
+      <p className="whitespace-pre-line text-sm text-slate-700">{s.contexto}</p>
+      {s.situaciones.map((x, i) => (
+        <div key={i} className="border-t border-slate-200 pt-3">
+          <p className="label-mono text-slate-500">{x.titulo}</p>
+          <p className="mt-1 whitespace-pre-line text-sm text-slate-700">
+            {x.enunciado}
+          </p>
+          <div className="mt-3 space-y-4">
+            {x.preguntas.map((q, j) => (
+              <QuestionCard key={j} n={++n} q={q} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -671,7 +697,9 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const chosen = temarios.filter((m) => !skipped.includes(m.id));
   const chosenChars = chosen.reduce((n, m) => n + m.chars, 0);
   const tooMuch = chosenChars > MAX_CONTEXT_CHARS;
-  const [kind, setKind] = useState<"test" | "caso">("test");
+  /** Lo que se genera: los tres primeros son los formatos de un examen oficial. */
+  const [what, setWhat] = useState<What>("teorica");
+  const kind = what === "caso" || what === "supuesto" ? what : "test";
   const [count, setCount] = useState(10);
   const [options, setOptions] = useState(4);
   const [difficulty, setDifficulty] = useState("media");
@@ -679,9 +707,12 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notes, setNotes] = useState<string[]>([]);
-  const [filter, setFilter] = useState<"todo" | "test" | "caso">("todo");
+  const [filter, setFilter] = useState<"todo" | "test" | "supuesto" | "caso">(
+    "todo",
+  );
   const [copied, setCopied] = useState(false);
-  const max = kind === "test" ? 20 : 3;
+  const max = kind === "test" ? 20 : kind === "supuesto" ? 25 : 3;
+  const min = kind === "supuesto" ? 5 : 1;
   const shown = ctx.items.filter((i) => filter === "todo" || i.kind === filter);
 
   if (!temarios.length) {
@@ -714,7 +745,8 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         action: "generate",
         material_ids: chosen.map((m) => m.id),
         kind,
-        count: Math.min(count, max),
+        practical: what === "practica",
+        count: Math.max(min, Math.min(count, max)),
         options,
         difficulty,
         instructions,
@@ -809,30 +841,54 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         <Field label={tr("Qué generar")}>
           <select
             className="input"
-            value={kind}
+            value={what}
             onChange={(e) => {
-              const k = e.target.value as "test" | "caso";
-              setKind(k);
-              setCount(k === "test" ? 10 : 1);
+              const w = e.target.value as What;
+              setWhat(w);
+              setCount(w === "caso" ? 1 : w === "supuesto" ? 15 : 10);
             }}
           >
-            <option value="test">{tr("Preguntas tipo test")}</option>
-            <option value="caso">{tr("Casos prácticos")}</option>
+            <option value="teorica">{tr("Preguntas tipo test teóricas")}</option>
+            <option value="practica">
+              {tr("Preguntas tipo test prácticas (mini-supuesto)")}
+            </option>
+            <option value="supuesto">
+              {tr("Supuesto práctico tipo test")}
+            </option>
+            <option value="caso">{tr("Caso práctico de desarrollo")}</option>
           </select>
+          <span className="mt-1 block text-xs text-slate-500">
+            {what === "teorica"
+              ? tr("Enunciado corto y directo que pide un dato del temario.")
+              : what === "practica"
+                ? tr(
+                    "Cada pregunta plantea una situación breve y pide aplicar la norma.",
+                  )
+                : what === "supuesto"
+                  ? tr(
+                      "Un caso con varias situaciones y sus preguntas tipo test, como el segundo ejercicio oficial.",
+                    )
+                  : tr(
+                      "El alumno redacta la respuesta y se corrige en «Corregir».",
+                    )}
+          </span>
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={tr("Cantidad")} hint={tr("Máximo {n}", { n: max })}>
+          <Field
+            label={kind === "supuesto" ? tr("Preguntas") : tr("Cantidad")}
+            hint={tr("Máximo {n}", { n: max })}
+          >
             <input
               type="number"
               className="input"
-              min={1}
+              min={min}
               max={max}
               value={count}
               onChange={(e) => setCount(Number(e.target.value))}
               required
             />
           </Field>
-          {kind === "test" && (
+          {kind !== "caso" && (
             <Field label={tr("Opciones")}>
               <select
                 className="input"
@@ -900,6 +956,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           >
             <option value="todo">{tr("Todo")}</option>
             <option value="test">{tr("Preguntas tipo test")}</option>
+            <option value="supuesto">{tr("Supuestos tipo test")}</option>
             <option value="caso">{tr("Casos prácticos")}</option>
           </select>
           <button
@@ -947,6 +1004,8 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
               </div>
               {it.kind === "test" ? (
                 <QuestionCard n={i + 1} q={it.payload as CheckedQuestion} />
+              ) : it.kind === "supuesto" ? (
+                <SupuestoCard s={it.payload as SupuestoItem} />
               ) : (
                 <CaseCard c={it.payload as CaseItem} />
               )}

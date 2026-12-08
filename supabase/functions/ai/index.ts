@@ -13,7 +13,9 @@ import {
   Grading,
   MAX_CONTEXT_CHARS,
   MAX_STYLE_CHARS,
+  SUPUESTO_SCHEMA,
   SYSTEM_GENERATE,
+  SupuestoItem,
   SYSTEM_GRADE,
   TEST_SCHEMA,
   TestQuestion,
@@ -306,6 +308,51 @@ Deno.serve(async (req) => {
               payload: q,
             })),
           )
+          .select("*");
+        if (error) return json(req, 500, { ok: false, error: "save_failed" });
+        return json(req, 200, {
+          ok: true,
+          items: rows,
+          dropped,
+          notes: out.data.avisos ?? [],
+        });
+      }
+      if (r.kind === "supuesto") {
+        const out = await ask<SupuestoItem & { avisos: string[] }>(
+          client,
+          SYSTEM_GENERATE,
+          content,
+          SUPUESTO_SCHEMA,
+        );
+        let dropped = 0;
+        const situaciones = (out.data.situaciones ?? [])
+          .map((s) => {
+            const c = checkQuestions(s.preguntas ?? [], source, r.options);
+            dropped += c.dropped;
+            return {
+              titulo: s.titulo ?? "",
+              enunciado: s.enunciado ?? "",
+              preguntas: c.questions,
+            };
+          })
+          .filter((s) => s.preguntas.length);
+        await settle(out.model, out.input, out.output);
+        if (!situaciones.length)
+          return json(req, 422, { ok: false, error: "ai_empty" });
+        const payload: SupuestoItem = {
+          titulo: out.data.titulo ?? "",
+          contexto: out.data.contexto ?? "",
+          situaciones,
+          tema: out.data.tema ?? "",
+        };
+        const { data: rows, error } = await db
+          .from("ai_items")
+          .insert({
+            ...placed,
+            kind: "supuesto",
+            topic: payload.tema.slice(0, 200),
+            payload,
+          })
           .select("*");
         if (error) return json(req, 500, { ok: false, error: "save_failed" });
         return json(req, 200, {
