@@ -115,7 +115,7 @@ export default function ExamPage() {
       <div className="py-16 text-center">
         <h1 className="text-xl font-semibold">{tr('Examen no encontrado')}</h1>
         <p className="mt-2 text-sm text-slate-600">{tr('Puede que se haya eliminado o que no tengas acceso.')}</p>
-        <Link to="/app" className="btn mt-4">
+        <Link to="/app/examenes" className="btn mt-4">
           {tr('Volver a exámenes')}
         </Link>
       </div>
@@ -146,7 +146,7 @@ export default function ExamPage() {
   return (
     <Ctx.Provider value={ctx}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Link to="/app" className="text-sm text-slate-500 hover:underline">
+        <Link to="/app/examenes" className="text-sm text-slate-500 hover:underline">
           {tr('Exámenes')}
         </Link>
         <span className="text-slate-300">/</span>

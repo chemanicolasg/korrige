@@ -406,7 +406,7 @@ export default function TabSummary() {
               onClick={() =>
                 run(async (d) => {
                   await deleteExam(db, d);
-                  nav('/app');
+                  nav('/app/examenes');
                 })
               }
             >

@@ -70,7 +70,8 @@ export default function AppShell() {
 
   // primera visita: tutorial de inicio. En la demo no se muestra (salvo que se fuerce para las pruebas)
   const forced = typeof localStorage !== 'undefined' && localStorage.getItem('korrige-tutorial') === '1';
-  const firstVisit = !!org && !!profile && !profile.onboarded_at && (db.kind === 'supabase' || forced);
+  // (ese tutorial explica los exámenes en papel: en el panel del asistente no se abre solo, que ya tiene el suyo)
+  const firstVisit = !!org && !!profile && !profile.onboarded_at && (db.kind === 'supabase' || forced) && !loc.pathname.startsWith('/app/ia');
   const closeTutorial = () => {
     setShowTutorial(false);
     if (firstVisit) markOnboarded();
@@ -99,12 +100,19 @@ export default function AppShell() {
           </Link>
           {org && (
             <nav className="flex flex-wrap items-center gap-1" aria-label={tr('Principal')}>
-              <NavLink to="/app" end className={nav}>
-                {tr('Exámenes')}
-              </NavLink>
-              {aiOrgs.includes(org.id) && (
-                <NavLink to="/app/ia" className={nav}>
-                  {tr('Asistente de IA')}
+              {aiOrgs.includes(org.id) ? (
+                <>
+                  {/* con el asistente activado, el panel de cursos es el inicio */}
+                  <NavLink to="/app/ia" className={nav}>
+                    {tr('Cursos y exámenes en línea')}
+                  </NavLink>
+                  <NavLink to="/app/examenes" className={nav}>
+                    {tr('Exámenes en papel')}
+                  </NavLink>
+                </>
+              ) : (
+                <NavLink to="/app" end className={(s) => nav({ isActive: s.isActive || loc.pathname.startsWith('/app/examenes') })}>
+                  {tr('Exámenes')}
                 </NavLink>
               )}
               <NavLink to="/app/organizacion" className={nav}>

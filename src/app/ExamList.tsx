@@ -448,7 +448,7 @@ export function ExamNew() {
           <button className="btn-primary" disabled={busy}>
             {busy ? tr('Creando…') : tr('Crear examen')}
           </button>
-          <Link to="/app" className="btn">
+          <Link to="/app/examenes" className="btn">
             {tr('Cancelar')}
           </Link>
         </div>

@@ -1940,7 +1940,7 @@ export default function AiPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">
-            {tr("Asistente de IA")}{" "}
+            {tr("Cursos y exámenes en línea")}{" "}
             <span className="badge ml-1 bg-brand-50 align-middle text-brand-800">
               {tr("Versión de prueba")}
             </span>

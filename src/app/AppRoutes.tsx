@@ -1,9 +1,9 @@
 import { Suspense, lazy } from 'react';
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Spinner } from '../components/ui';
 import { tr } from '../i18n/app';
 import AppShell from './AppShell';
-import { AuthProvider } from './AuthContext';
+import { AuthProvider, useAuth } from './AuthContext';
 import { ExamList, ExamNew } from './ExamList';
 import Guide from './Guide';
 import Login from './Login';
@@ -29,13 +29,23 @@ function NotFound() {
   );
 }
 
+/**
+ * Inicio de la aplicación. Las organizaciones con el asistente (academias) entran directamente
+ * a su panel de cursos; el resto, a la lista de exámenes en papel.
+ */
+function Home() {
+  const { org, aiOrgs } = useAuth();
+  return org && aiOrgs.includes(org.id) ? <Navigate to="/app/ia" replace /> : <ExamList />;
+}
+
 function Private() {
   return (
     <AuthProvider fallback={<Spinner label={tr('Conectando…')} />}>
       <Routes>
         <Route path="/acceso" element={<Login />} />
         <Route path="/app" element={<AppShell />}>
-          <Route index element={<ExamList />} />
+          <Route index element={<Home />} />
+          <Route path="examenes" element={<ExamList />} />
           <Route path="examenes/nuevo" element={<ExamNew />} />
           <Route path="examenes/:id/*" element={<ExamPage />} />
           <Route path="ia" element={<AiPage />} />

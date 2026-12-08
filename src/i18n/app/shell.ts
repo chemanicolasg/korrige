@@ -160,6 +160,8 @@ export const ca: Record<string, string> = {
   'Hablar con ventas': 'Parlar amb vendes',
   'Los exámenes que ya has creado no se borran al cambiar de plan.': 'Els exàmens que ja has creat no s’esborren en canviar de pla.',
   'Volver a mis exámenes': 'Tornar als meus exàmens',
+  'Cursos y exámenes en línea': 'Cursos i exàmens en línia',
+  'Exámenes en papel': 'Exàmens en paper',
 };
 
 export const en: Record<string, string> = {
@@ -323,4 +325,6 @@ export const en: Record<string, string> = {
   'Hablar con ventas': 'Talk to sales',
   'Los exámenes que ya has creado no se borran al cambiar de plan.': 'Exams you have already created are not deleted when you change plan.',
   'Volver a mis exámenes': 'Back to my exams',
+  'Cursos y exámenes en línea': 'Courses and online exams',
+  'Exámenes en papel': 'Paper exams',
 };
