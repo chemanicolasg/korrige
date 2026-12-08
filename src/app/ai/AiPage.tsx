@@ -1043,7 +1043,12 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           {shown.slice(0, visible).map((it, i) => (
             <li key={it.id} className="card p-4">
               <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="label-mono text-slate-500">
+                <span className="label-mono min-w-0 text-slate-500">
+                  {it.folder_id && it.folder_id !== ctx.folderId && (
+                    <span className="mr-2 rounded bg-brand-50 px-1.5 py-0.5 text-brand-800">
+                      {ctx.folders.find((f) => f.id === it.folder_id)?.name}
+                    </span>
+                  )}
                   {it.topic || tr("Sin tema")}
                 </span>
                 <button
@@ -1071,6 +1076,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         {official && (
           <OfficialExams
             folderId={ctx.folderId}
+            folders={ctx.folders}
             items={ctx.items}
             onClose={() => setOfficial(false)}
             onAdded={ctx.reload}
@@ -2075,6 +2081,7 @@ export default function AiPage() {
             key={`${ctx.folderId}-${view}`}
             items={ctx.items}
             folderId={ctx.folderId}
+            folders={ctx.folders}
             course={ctx.chain[0] ? { id: ctx.chain[0].id, name: ctx.chain[0].name } : null}
             initial={view === "nuevo" || view === "alumnos" ? view : null}
             inScope={ctx.inScope}

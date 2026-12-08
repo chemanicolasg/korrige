@@ -13,6 +13,7 @@ import {
   MAX_MATERIAL_CHARS,
   folderChain,
   folderSubtree,
+  leafTopics,
   standingInstructions,
 } from "../../supabase/functions/_shared/ai";
 
@@ -22,6 +23,7 @@ export {
   MAX_MATERIAL_CHARS,
   folderChain,
   folderSubtree,
+  leafTopics,
   standingInstructions,
 };
 
@@ -145,6 +147,7 @@ export function aiErrorMessage(code: string): string {
     ),
     material_not_found: tr("Ese temario ya no existe. Vuelve a subirlo."),
     folder_not_found: tr("Esa carpeta ya no existe."),
+    no_topics: tr("Este curso no tiene temas entre los que repartir las preguntas."),
     ai_context_too_big: tr(
       "Has elegido demasiado temario para una sola vez. Desmarca algunos documentos o genera desde un tema concreto.",
     ),

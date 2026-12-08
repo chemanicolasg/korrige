@@ -31,10 +31,14 @@ export interface OfficialExam extends OfficialEntry {
 }
 
 let cache: Promise<OfficialEntry[]> | null = null;
+/** Todo el banco: los exámenes de Mossos d'Esquadra y, detrás, los de la Generalitat. */
 export function fetchOfficialIndex(): Promise<OfficialEntry[]> {
-  cache ??= fetch('/examenes/index.json')
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('official'))))
-    .then((d: { entries: OfficialEntry[] }) => d.entries)
+  const load = (file: string) =>
+    fetch(`/examenes/${file}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('official'))))
+      .then((d: { entries: OfficialEntry[] }) => d.entries);
+  cache ??= Promise.all([load('extra.json'), load('index.json')])
+    .then(([extra, main]) => [...extra, ...main])
     .catch((e) => {
       cache = null;
       throw e;
@@ -58,7 +62,7 @@ export function searchOfficial(entries: OfficialEntry[], query: string, group = 
 }
 
 /** Etiqueta de procedencia que llevan las preguntas: «Cos auxiliar d'administració · 2024». */
-export const officialLabel = (e: OfficialEntry) => `${e.title} · ${e.year}`.slice(0, 200);
+export const officialLabel = (e: OfficialEntry) => `${e.title} · ${/convocatòria/i.test(e.kind) ? e.kind.split('·').pop()!.trim() : e.year}`.slice(0, 200);
 
 type NewItem = Pick<AiItem, 'kind' | 'topic' | 'payload'>;
 /**

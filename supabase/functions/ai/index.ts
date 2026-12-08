@@ -7,6 +7,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@^1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   CASE_SCHEMA,
+  CLASSIFY_SCHEMA,
   CaseItem,
   FolderNode,
   GRADE_SCHEMA,
@@ -14,6 +15,7 @@ import {
   MAX_CONTEXT_CHARS,
   MAX_STYLE_CHARS,
   SUPUESTO_SCHEMA,
+  SYSTEM_CLASSIFY,
   SYSTEM_GENERATE,
   SupuestoItem,
   SYSTEM_GRADE,
@@ -21,9 +23,12 @@ import {
   TestQuestion,
   caseAsText,
   checkQuestions,
+  classifyPrompt,
   folderChain,
   generatePrompt,
   gradePrompt,
+  leafTopics,
+  readAssignments,
   normalizeGrading,
   parseRequest,
   standingInstructions,
@@ -111,7 +116,7 @@ Deno.serve(async (req) => {
     .insert({
       org_id: r.org_id,
       user_id: userId,
-      action: r.action === "generate" ? `generate_${r.kind}` : "grade",
+      action: r.action === "generate" ? `generate_${r.kind}` : r.action,
     })
     .select("id")
     .single();
@@ -124,6 +129,48 @@ Deno.serve(async (req) => {
 
   const client = modelClient(key);
   try {
+    if (r.action === "classify") {
+      // repartir preguntas tipo test entre los temas que cuelgan de una carpeta
+      const [{ data: rows }, { data: folderRows }] = await Promise.all([
+        db.from("ai_items").select("id, org_id, kind, payload").in("id", r.item_ids),
+        db.from("ai_folders").select("id, parent_id, name, instructions").eq("org_id", r.org_id),
+      ]);
+      const items = (rows ?? []).filter((i) => i.org_id === r.org_id && i.kind === "test");
+      const topics = leafTopics((folderRows ?? []) as FolderNode[], r.folder_id);
+      if (!items.length) return json(req, 404, { ok: false, error: "item_not_found" });
+      if (topics.length < 2) return json(req, 400, { ok: false, error: "no_topics" });
+      const out = await ask<{ asignaciones: { pregunta: number; tema: number }[] }>(
+        client,
+        SYSTEM_CLASSIFY,
+        [
+          {
+            type: "text",
+            text: classifyPrompt(
+              topics.map((t) => ({
+                name: t.name,
+                // de las instrucciones del tema interesan sus epígrafes, no la coletilla
+                text: t.instructions.replace(/^Epígrafes del programa oficial de este tema:\s*/i, "").split("\n")[0],
+              })),
+              items.map((i) => {
+                const q = i.payload as TestQuestion;
+                return { enunciado: q.enunciado, correcta: q.opciones?.[q.correcta] ?? "" };
+              }),
+            ),
+          },
+        ],
+        CLASSIFY_SCHEMA,
+      );
+      await settle(out.model, out.input, out.output);
+      const map = readAssignments(out.data.asignaciones, items.length, topics.length);
+      // un cambio por tema, no uno por pregunta
+      const byTopic = new Map<string, string[]>();
+      for (const [q, t] of map) byTopic.set(topics[t].id, [...(byTopic.get(topics[t].id) ?? []), items[q].id]);
+      for (const [folder, ids] of byTopic) {
+        const { error } = await db.from("ai_items").update({ folder_id: folder }).in("id", ids);
+        if (error) return json(req, 500, { ok: false, error: "save_failed" });
+      }
+      return json(req, 200, { ok: true, moved: map.size, unassigned: items.length - map.size });
+    }
     if (r.action === "generate") {
       const [{ data: found }, { data: folderRows }, { data: settings }] =
         await Promise.all([

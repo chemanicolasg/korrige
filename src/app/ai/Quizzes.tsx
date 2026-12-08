@@ -2,7 +2,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage } from "../../lib/ai";
+import { AiFolder, AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage, folderSubtree } from "../../lib/ai";
 import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
 import { pickRandom } from "../../lib/official";
 import { useSession } from "../AuthContext";
@@ -16,7 +16,7 @@ const PENALTIES: [number, () => string][] = [
 ];
 const bar = (pct: number) => (pct < 50 ? "bg-red-600" : pct < 70 ? "bg-amber-600" : "bg-emerald-600");
 
-function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: AiItem[]; folderId: string | null; students: Student[]; onCreated: (q: Quiz) => void; onCancel: () => void }) {
+function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { items: AiItem[]; folderId: string | null; folders: AiFolder[]; students: Student[]; onCreated: (q: Quiz) => void; onCancel: () => void }) {
   const { db, org } = useSession();
   const usable = useMemo(() => items.filter(isQuizItem), [items]);
   const [title, setTitle] = useState("");
@@ -32,10 +32,16 @@ function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: Ai
   const [error, setError] = useState("");
   const groups = useMemo(() => [...new Set(students.map((x) => x.group_label).filter(Boolean))].sort(), [students]);
   // elegir al azar: cuántas, de qué tipo, de qué procedencia y de qué tema (o examen oficial)
-  const [rnd, setRnd] = useState({ n: "20", kind: "test", origin: "", topic: "" });
+  const [rnd, setRnd] = useState({ n: "20", kind: "test", origin: "", topic: "", folder: "" });
+  // temas (carpetas) que tienen algo de ese tipo: se elige uno y entran él y lo que cuelga de él
+  const folderChoices = useMemo(() => {
+    const withItems = new Set(usable.filter((i) => i.kind === rnd.kind && i.folder_id && i.folder_id !== folderId).map((i) => i.folder_id as string));
+    return folders.filter((f) => f.id !== folderId && [...folderSubtree(folders, f.id)].some((id) => withItems.has(id))).sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+  }, [usable, folders, folderId, rnd.kind]);
+  const inFolder = useMemo(() => (rnd.folder ? folderSubtree(folders, rnd.folder) : null), [folders, rnd.folder]);
   const isOfficial = (i: AiItem) => !!(i.payload as { origen_id?: string }).origen_id;
   const topics = useMemo(() => [...new Set(usable.filter((i) => i.kind === rnd.kind).map((i) => i.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [usable, rnd.kind]);
-  const pool = usable.filter((i) => i.kind === rnd.kind && (!rnd.origin || (rnd.origin === "oficial") === isOfficial(i)) && (!rnd.topic || i.topic === rnd.topic) && !picked.includes(i.id));
+  const pool = usable.filter((i) => i.kind === rnd.kind && (!rnd.origin || (rnd.origin === "oficial") === isOfficial(i)) && (!rnd.topic || i.topic === rnd.topic) && (!inFolder || (!!i.folder_id && inFolder.has(i.folder_id))) && !picked.includes(i.id));
   const addRandom = () => setPicked((p) => [...p, ...pickRandom(pool, Math.max(1, Math.trunc(Number(rnd.n)) || 1)).map((i) => i.id)]);
   // en el orden en que se han marcado
   const chosen = picked.map((id) => usable.find((i) => i.id === id)).filter((i): i is AiItem => !!i);
@@ -92,7 +98,7 @@ function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: Ai
           </label>
           <label className="block text-xs text-slate-600">
             {tr("Tipo")}
-            <select className="input mt-1 w-auto py-1.5" value={rnd.kind} onChange={(e) => setRnd({ ...rnd, kind: e.target.value, topic: "" })}>
+            <select className="input mt-1 w-auto py-1.5" value={rnd.kind} onChange={(e) => setRnd({ ...rnd, kind: e.target.value, topic: "", folder: "" })}>
               <option value="test">{tr("Preguntas tipo test")}</option>
               <option value="supuesto">{tr("Supuestos tipo test")}</option>
               <option value="caso">{tr("Casos de desarrollo")}</option>
@@ -106,9 +112,22 @@ function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: Ai
               <option value="propia">{tr("Generadas con IA")}</option>
             </select>
           </label>
+          {folderChoices.length > 0 && (
+            <label className="block min-w-0 text-xs text-slate-600">
+              {tr("Tema")}
+              <select className="input mt-1 w-56 max-w-full py-1.5" value={rnd.folder} onChange={(e) => setRnd({ ...rnd, folder: e.target.value })} data-testid="quiz-random-folder">
+                <option value="">{tr("Todos los temas")}</option>
+                {folderChoices.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {topics.length > 1 && (
             <label className="block min-w-0 text-xs text-slate-600">
-              {tr("Tema o examen")}
+              {tr("Examen de origen")}
               <select className="input mt-1 w-56 max-w-full py-1.5" value={rnd.topic} onChange={(e) => setRnd({ ...rnd, topic: e.target.value })}>
                 <option value="">{tr("Todos")}</option>
                 {topics.map((x) => (
@@ -632,7 +651,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
  * @param course  curso de la carpeta abierta (null en la raíz de la organización)
  * @param initial qué abrir al entrar: el formulario de examen nuevo o la lista de alumnos
  */
-export default function Quizzes({ items, folderId, course, initial, inScope, goGenerate }: { items: AiItem[]; folderId: string | null; course: Course; initial?: "nuevo" | "alumnos" | null; inScope: (folderId: string | null) => boolean; goGenerate: () => void }) {
+export default function Quizzes({ items, folderId, folders, course, initial, inScope, goGenerate }: { items: AiItem[]; folderId: string | null; folders: AiFolder[]; course: Course; initial?: "nuevo" | "alumnos" | null; inScope: (folderId: string | null) => boolean; goGenerate: () => void }) {
   const { db, org } = useSession();
   const [quizzes, setQuizzes] = useState<Quiz[] | null>(null);
   const [counts, setCounts] = useState<Record<string, { n: number; sum: number }>>({});
@@ -677,6 +696,7 @@ export default function Quizzes({ items, folderId, course, initial, inScope, goG
   if (creating)
     return (
       <NewQuiz
+        folders={folders}
         students={mine}
         items={items}
         folderId={folderId}

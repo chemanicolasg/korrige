@@ -121,7 +121,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
     () => items.reduce((n, i) => n + ((i.payload as { origen_id?: string }).origen_id ? itemQuestionCount(i) : 0), 0),
     [items],
   );
-  const officialModal = official && <OfficialExams folderId={folderId} items={items} onClose={() => setOfficial(false)} onAdded={reload} />;
+  const officialModal = official && <OfficialExams folderId={folderId} folders={folders} items={items} onClose={() => setOfficial(false)} onAdded={reload} />;
   const grid = (children: ReactNode) => <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
 
   const actions = grid(

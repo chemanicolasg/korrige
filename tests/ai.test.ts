@@ -782,3 +782,38 @@ describe("exámenes oficiales", () => {
     }
   });
 });
+
+describe("repartir preguntas por temas", () => {
+  it("los temas son las carpetas sin subcarpetas que cuelgan del curso", async () => {
+    const { leafTopics } = await import("../supabase/functions/_shared/ai");
+    const f = (id: string, parent_id: string | null) => ({ id, parent_id, name: id, instructions: "" });
+    const tree = [f("curso", null), f("parte", "curso"), f("t1", "parte"), f("t2", "parte"), f("t3", "curso"), f("otro", null), f("x", "otro")];
+    expect(leafTopics(tree, "curso").map((x) => x.id)).toEqual(["t1", "t2", "t3"]);
+    expect(leafTopics(tree, "parte").map((x) => x.id)).toEqual(["t1", "t2"]);
+    expect(leafTopics(tree, "t1")).toEqual([]);
+  });
+  it("solo acepta asignaciones válidas, una por pregunta, y deja fuera las dudosas", async () => {
+    const { readAssignments, classifyPrompt, parseRequest: parse } = await import("../supabase/functions/_shared/ai");
+    const map = readAssignments(
+      [{ pregunta: 1, tema: 2 }, { pregunta: 2, tema: 0 }, { pregunta: 3, tema: 9 }, { pregunta: 1, tema: 1 }, { pregunta: 7, tema: 1 }, { pregunta: 4, tema: 1 }],
+      4,
+      3,
+    );
+    expect([...map]).toEqual([[0, 1], [3, 0]]);
+    const p = classifyPrompt([{ name: "Tema 1. Plazos", text: "Cómputo. Ampliación." }], [{ enunciado: "¿Qué plazo…?", correcta: "Tres meses" }]);
+    expect(p).toContain("1. Tema 1. Plazos — Cómputo. Ampliación.");
+    expect(p).toContain("1. ¿Qué plazo…? [Respuesta: Tres meses]");
+    expect(parse({ action: "classify", org_id: ORG, folder_id: ORG, item_ids: [MAT, MAT] })).toEqual({ ok: true, req: { action: "classify", org_id: ORG, folder_id: ORG, item_ids: [MAT] } });
+    expect(parse({ action: "classify", org_id: ORG, item_ids: [MAT] })).toEqual({ ok: false, error: "folder_id" });
+    expect(parse({ action: "classify", org_id: ORG, folder_id: ORG, item_ids: [] })).toEqual({ ok: false, error: "item_ids" });
+  });
+  it("el banco incluye los exámenes de Mossos, con sus respuestas", async () => {
+    const fs = await import("node:fs");
+    const extra = JSON.parse(fs.readFileSync("public/examenes/extra.json", "utf8")) as { entries: { id: string; questions: number }[] };
+    expect(extra.entries.map((e) => e.id).sort()).toEqual(["mossos-46-002-19", "mossos-46-002-23", "mossos-46-17", "mossos-46-23", "mossos-46-24"]);
+    const exam = JSON.parse(fs.readFileSync("public/examenes/e/mossos-46-24.json", "utf8")) as { items: { enunciado: string; opciones: string[]; correcta: number }[] };
+    expect(exam.items).toHaveLength(30);
+    // primera pregunta del modelo 01: la plantilla oficial da la C
+    expect(exam.items[0].opciones[exam.items[0].correcta]).toBe("Occidental.");
+  });
+});

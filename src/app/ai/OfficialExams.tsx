@@ -2,12 +2,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { ErrorBox, Modal, Notice, Spinner } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiItem } from "../../lib/ai";
+import { AiFolder, AiItem, aiErrorMessage, leafTopics } from "../../lib/ai";
 import { OfficialEntry, fetchOfficialExam, fetchOfficialIndex, importedIds, officialToItems, searchOfficial } from "../../lib/official";
 import { chunk } from "../../lib/db";
 import { useSession } from "../AuthContext";
 
-export default function OfficialExams({ folderId, items, onClose, onAdded }: { folderId: string | null; items: AiItem[]; onClose: () => void; onAdded: () => Promise<void> }) {
+/** Reparte preguntas tipo test del banco entre los temas de la carpeta, de 100 en 100. Devuelve cuántas ha colocado. */
+export async function classifyItems(invoke: (body: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; moved?: number }>, ids: string[]): Promise<number> {
+  let moved = 0;
+  for (const part of chunk(ids, 100)) {
+    const r = await invoke({ action: "classify", item_ids: part });
+    if (!r?.ok) throw new Error(aiErrorMessage(r?.error ?? "ai_failed"));
+    moved += r.moved ?? 0;
+  }
+  return moved;
+}
+
+export default function OfficialExams({ folderId, folders, items, onClose, onAdded }: { folderId: string | null; folders: AiFolder[]; items: AiItem[]; onClose: () => void; onAdded: () => Promise<void> }) {
   const { db, org } = useSession();
   const [entries, setEntries] = useState<OfficialEntry[] | null>(null);
   const [query, setQuery] = useState("");
@@ -16,6 +27,10 @@ export default function OfficialExams({ folderId, items, onClose, onAdded }: { f
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [added, setAdded] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  // con temas en el curso, las preguntas se pueden repartir entre ellos con IA
+  const hasTopics = !!folderId && leafTopics(folders, folderId).length >= 2;
+  const [sort, setSort] = useState(true);
 
   useEffect(() => {
     fetchOfficialIndex()
@@ -33,8 +48,20 @@ export default function OfficialExams({ folderId, items, onClose, onAdded }: { f
     try {
       const exam = await fetchOfficialExam(e.id);
       const rows = officialToItems(exam).map((r) => ({ org_id: org.id, folder_id: folderId, ...r }));
-      for (const part of chunk(rows, 100)) await db.insert("ai_items", part);
+      const saved: AiItem[] = [];
+      for (const part of chunk(rows, 100)) saved.push(...(await db.insert<AiItem>("ai_items", part)));
       setAdded((x) => [...x, e.id]);
+      const tests = saved.filter((i) => i.kind === "test").map((i) => i.id);
+      if (hasTopics && sort && tests.length) {
+        setBusy(`${e.id}:sort`);
+        try {
+          const moved = await classifyItems((body) => db.invoke("ai", { ...body, org_id: org.id, folder_id: folderId }), tests);
+          setNote(tr("Añadido: {n} preguntas, {m} repartidas por temas. Las demás quedan en el curso, sin tema.", { n: tests.length, m: moved }));
+        } catch (err) {
+          // el examen ya está en el banco: solo ha fallado el reparto
+          setError(tr("El examen está añadido, pero no se han podido repartir las preguntas por temas: {motivo}", { motivo: (err as Error).message }));
+        }
+      }
       await onAdded();
     } catch (err) {
       setError((err as Error).message);
@@ -45,9 +72,9 @@ export default function OfficialExams({ folderId, items, onClose, onAdded }: { f
   return (
     <Modal title={tr("Exámenes oficiales")} onClose={onClose} wide>
       <div className="space-y-3" data-testid="official-exams">
-        <p className="text-sm text-slate-600">{tr("Exámenes reales de las oposiciones de la Generalitat de Catalunya, con la respuesta de su plantilla de corrección. Añade los que quieras al banco de este curso y úsalos en tus exámenes en línea, enteros o eligiendo preguntas al azar.")}</p>
+        <p className="text-sm text-slate-600">{tr("Exámenes reales de las oposiciones de la Generalitat de Catalunya y de Mossos d’Esquadra, con la respuesta de su plantilla de corrección. Añade los que quieras al banco de este curso y úsalos en tus exámenes en línea, enteros o eligiendo preguntas al azar.")}</p>
         <div className="flex flex-wrap gap-2">
-          <input className="input min-w-0 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Buscar: auxiliar, administratiu, infermeria, supòsit…")} aria-label={tr("Buscar")} autoFocus />
+          <input className="input min-w-0 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Buscar: mossos, auxiliar, administratiu, infermeria, supòsit…")} aria-label={tr("Buscar")} autoFocus />
           <select className="input w-auto" value={group} onChange={(e) => setGroup(e.target.value)} aria-label={tr("Grupo")}>
             <option value="">{tr("Todos los grupos")}</option>
             {groups.map((g) => (
@@ -61,7 +88,17 @@ export default function OfficialExams({ folderId, items, onClose, onAdded }: { f
             ))}
           </select>
         </div>
+        {hasTopics && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={sort} onChange={(e) => setSort(e.target.checked)} />
+            <span>
+              {tr("Repartir las preguntas tipo test entre los temas del curso con IA")}
+              <span className="block text-xs text-slate-500">{tr("Cada pregunta se coloca en su tema, para poder pedirlas al azar por tema. Gasta un uso por examen y tarda alrededor de un minuto. Los supuestos no se reparten.")}</span>
+            </span>
+          </label>
+        )}
         <ErrorBox error={error} />
+        {note && <Notice tone="ok">{note}</Notice>}
         {!entries ? (
           !error && <Spinner />
         ) : (
@@ -80,7 +117,7 @@ export default function OfficialExams({ folderId, items, onClose, onAdded }: { f
                     <span className="badge shrink-0 bg-emerald-100 text-emerald-800">✓ {tr("En el banco")}</span>
                   ) : (
                     <button className="btn btn-sm shrink-0" disabled={!!busy} onClick={() => void add(e)}>
-                      {busy === e.id ? tr("Añadiendo…") : tr("Añadir al banco")}
+                      {busy === e.id ? tr("Añadiendo…") : busy === `${e.id}:sort` ? tr("Repartiendo por temas…") : tr("Añadir al banco")}
                     </button>
                   )}
                 </li>

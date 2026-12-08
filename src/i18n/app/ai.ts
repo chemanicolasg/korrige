@@ -384,6 +384,16 @@ export const ca: Record<string, string> = {
   'Todos': 'Tots',
   '{n} disponibles': '{n} disponibles',
   'Examen oficial': 'Examen oficial',
+  'Añadido: {n} preguntas, {m} repartidas por temas. Las demás quedan en el curso, sin tema.': 'Afegit: {n} preguntes, {m} repartides per temes. La resta queden al curs, sense tema.',
+  'Buscar: mossos, auxiliar, administratiu, infermeria, supòsit…': 'Cerca: mossos, auxiliar, administratiu, infermeria, supòsit…',
+  'Cada pregunta se coloca en su tema, para poder pedirlas al azar por tema. Gasta un uso por examen y tarda alrededor de un minuto. Los supuestos no se reparten.': 'Cada pregunta es col·loca al seu tema, per poder demanar-les a l’atzar per tema. Gasta un ús per examen i triga al voltant d’un minut. Els supòsits no es reparteixen.',
+  'El examen está añadido, pero no se han podido repartir las preguntas por temas: {motivo}': 'L’examen està afegit, però no s’han pogut repartir les preguntes per temes: {motivo}',
+  'Exámenes reales de las oposiciones de la Generalitat de Catalunya y de Mossos d’Esquadra, con la respuesta de su plantilla de corrección. Añade los que quieras al banco de este curso y úsalos en tus exámenes en línea, enteros o eligiendo preguntas al azar.': 'Exàmens reals de les oposicions de la Generalitat de Catalunya i de Mossos d’Esquadra, amb la resposta de la seva plantilla de correcció. Afegeix els que vulguis al banc d’aquest curs i fes-los servir als teus exàmens en línia, sencers o triant preguntes a l’atzar.',
+  'Repartiendo por temas…': 'S’està repartint per temes…',
+  'Repartir las preguntas tipo test entre los temas del curso con IA': 'Reparteix les preguntes tipus test entre els temes del curs amb IA',
+  'Examen de origen': 'Examen d’origen',
+  'Todos los temas': 'Tots els temes',
+  'Este curso no tiene temas entre los que repartir las preguntas.': 'Aquest curs no té temes entre els quals repartir les preguntes.',
 };
 
 export const en: Record<string, string> = {
@@ -771,4 +781,14 @@ export const en: Record<string, string> = {
   'Todos': 'All',
   '{n} disponibles': '{n} available',
   'Examen oficial': 'Official exam',
+  'Añadido: {n} preguntas, {m} repartidas por temas. Las demás quedan en el curso, sin tema.': 'Added: {n} questions, {m} sorted into topics. The rest stay in the course, with no topic.',
+  'Buscar: mossos, auxiliar, administratiu, infermeria, supòsit…': 'Search: mossos, auxiliar, administratiu, infermeria, supòsit…',
+  'Cada pregunta se coloca en su tema, para poder pedirlas al azar por tema. Gasta un uso por examen y tarda alrededor de un minuto. Los supuestos no se reparten.': 'Each question is placed in its topic, so you can pick them at random by topic. It uses one credit per exam and takes about a minute. Case studies are not sorted.',
+  'El examen está añadido, pero no se han podido repartir las preguntas por temas: {motivo}': 'The exam has been added, but the questions could not be sorted into topics: {motivo}',
+  'Exámenes reales de las oposiciones de la Generalitat de Catalunya y de Mossos d’Esquadra, con la respuesta de su plantilla de corrección. Añade los que quieras al banco de este curso y úsalos en tus exámenes en línea, enteros o eligiendo preguntas al azar.': 'Real exams from Generalitat de Catalunya and Mossos d’Esquadra public examinations, with the answers from their official keys. Add the ones you want to this course’s bank and use them in your online exams, whole or picking questions at random.',
+  'Repartiendo por temas…': 'Sorting into topics…',
+  'Repartir las preguntas tipo test entre los temas del curso con IA': 'Sort the multiple-choice questions into the course topics with AI',
+  'Examen de origen': 'Source exam',
+  'Todos los temas': 'All topics',
+  'Este curso no tiene temas entre los que repartir las preguntas.': 'This course has no topics to sort the questions into.',
 };
