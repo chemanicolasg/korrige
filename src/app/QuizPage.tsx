@@ -54,6 +54,9 @@ const STR = {
     name: 'Tu nombre',
     nameHelp: 'Escríbelo como te lo haya pedido tu profesor (nombre y apellidos, o tu número de alumno).',
     group: 'Grupo (opcional)',
+    email: 'Correo electrónico',
+    phone: 'Teléfono (opcional)',
+    consent: (org: string) => `Acepto que ${org} use mi correo y mi teléfono para contactar conmigo e informarme de sus cursos.`,
     start: 'Empezar',
     info: (n: number) => `${n} preguntas tipo test. Una sola respuesta correcta en cada una.`,
     time: (m: number) => `Tienes ${m} minutos desde que pulses «Empezar». Al acabar el tiempo se envía solo.`,
@@ -123,6 +126,9 @@ const STR = {
     name: 'El teu nom',
     nameHelp: 'Escriu-lo com t’ho hagi demanat el professor (nom i cognoms, o el teu número d’alumne).',
     group: 'Grup (opcional)',
+    email: 'Correu electrònic',
+    phone: 'Telèfon (opcional)',
+    consent: (org: string) => `Accepto que ${org} faci servir el meu correu i el meu telèfon per contactar amb mi i informar-me dels seus cursos.`,
     start: 'Comença',
     info: (n: number) => `${n} preguntes tipus test. Una sola resposta correcta a cadascuna.`,
     time: (m: number) => `Tens ${m} minuts des que premis «Comença». Quan s’acabi el temps s’envia sol.`,
@@ -192,6 +198,9 @@ const STR = {
     name: 'Your name',
     nameHelp: 'Write it the way your teacher asked (full name, or your student number).',
     group: 'Group (optional)',
+    email: 'Email',
+    phone: 'Phone (optional)',
+    consent: (org: string) => `I agree that ${org} may use my email and phone to contact me and tell me about its courses.`,
     start: 'Start',
     info: (n: number) => `${n} multiple-choice questions. Only one correct answer each.`,
     time: (m: number) => `You have ${m} minutes from the moment you press “Start”. It is sent automatically when time runs out.`,
@@ -237,6 +246,7 @@ const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.m
 interface Draft {
   name: string;
   group: string;
+  contact?: { email: string; phone: string; consent: boolean };
   answers: Answer[];
   /** Momento en que pulsó «Empezar» (ms). */
   startedAt: number;
@@ -455,6 +465,9 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(code, pin, n));
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [now, setNow] = useState(() => Date.now());
@@ -481,7 +494,7 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
       setBusy(true);
       setError('');
       try {
-        const r = await submitQuiz(code, pin, d.name, d.group, d.answers);
+        const r = await submitQuiz(code, pin, d.name, d.group, d.answers, d.contact);
         if (r.status === 'ok') {
           save({ ...d, done: r });
           window.scrollTo({ top: 0 });
@@ -536,7 +549,7 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
       e.preventDefault();
       if (!who) return;
       setNow(Date.now());
-      save({ name: who, group: quiz.student?.group ?? group.trim(), answers: Array(n).fill(null), startedAt: Date.now() });
+      save({ name: who, group: quiz.student?.group ?? group.trim(), ...(quiz.ask_contact ? { contact: { email: email.trim(), phone: phone.trim(), consent } } : {}), answers: Array(n).fill(null), startedAt: Date.now() });
     };
     return (
       <form onSubmit={start} className="card max-w-xl space-y-4 p-6" data-testid="quiz-start">
@@ -559,10 +572,27 @@ function Exam({ code, pin, quiz, t }: { code: string; pin: string; quiz: Open; t
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus autoComplete="name" />
               <span className="mt-1 block text-xs text-slate-500">{t.nameHelp}</span>
             </label>
-            <label className="block">
-              <span className="label">{t.group}</span>
-              <input className="input" value={group} onChange={(e) => setGroup(e.target.value)} maxLength={80} />
-            </label>
+            {quiz.ask_contact ? (
+              <div className="space-y-3" data-testid="quiz-contact">
+                <label className="block">
+                  <span className="label">{t.email}</span>
+                  <input type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} required autoComplete="email" />
+                </label>
+                <label className="block">
+                  <span className="label">{t.phone}</span>
+                  <input type="tel" className="input" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} autoComplete="tel" />
+                </label>
+                <label className="flex items-start gap-2 text-sm text-slate-700">
+                  <input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
+                  <span>{t.consent(quiz.org)}</span>
+                </label>
+              </div>
+            ) : (
+              <label className="block">
+                <span className="label">{t.group}</span>
+                <input className="input" value={group} onChange={(e) => setGroup(e.target.value)} maxLength={80} />
+              </label>
+            )}
           </>
         )}
         <div className="flex flex-wrap gap-2">

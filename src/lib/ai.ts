@@ -90,7 +90,18 @@ export interface AiMaterial {
   created_at: string;
 }
 /** Pregunta del banco. Las que vienen de un examen oficial llevan su procedencia y no tienen cita que verificar. */
-export type CheckedQuestion = TestQuestion & { cita_verificada?: boolean; origen?: string; origen_id?: string };
+export type CheckedQuestion = TestQuestion & {
+  cita_verificada?: boolean;
+  origen?: string;
+  origen_id?: string;
+  /** Pregunta que la academia ya tenía y ha traído al banco. */
+  importada?: boolean;
+  /** La explicación la ha añadido la IA después (a una oficial o importada); sin temario si no había en qué apoyarse. */
+  explicacion_ia?: boolean;
+  sin_temario?: boolean;
+  /** Aviso de la IA: la respuesta marcada podría no ser correcta o la norma puede haber cambiado. */
+  revisar?: string;
+};
 export interface AiItem {
   id: string;
   org_id: string;
@@ -155,6 +166,8 @@ export function aiErrorMessage(code: string): string {
       "No se ha podido generar nada válido con este temario. Comprueba que el texto es legible y vuelve a probar.",
     ),
     material_not_found: tr("Ese temario ya no existe. Vuelve a subirlo."),
+    import_no_answers: tr("No se ha añadido ninguna pregunta: el texto no dice cuál es la respuesta correcta de cada una. Añade la plantilla de respuestas y vuelve a probar."),
+    text: tr("El texto es demasiado corto o demasiado largo para importarlo de una vez."),
     folder_not_found: tr("Esa carpeta ya no existe."),
     no_topics: tr("Este curso no tiene temas entre los que repartir las preguntas."),
     ai_context_too_big: tr(

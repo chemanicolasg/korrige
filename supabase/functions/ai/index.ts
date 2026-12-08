@@ -8,6 +8,14 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   CASE_SCHEMA,
   CLASSIFY_SCHEMA,
+  EXPLAIN_SCHEMA,
+  IMPORT_SCHEMA,
+  SYSTEM_EXPLAIN,
+  SYSTEM_IMPORT,
+  applyExplanations,
+  explainPrompt,
+  importPrompt,
+  readImported,
   CaseItem,
   FolderNode,
   GRADE_SCHEMA,
@@ -170,6 +178,71 @@ Deno.serve(async (req) => {
         if (error) return json(req, 500, { ok: false, error: "save_failed" });
       }
       return json(req, 200, { ok: true, moved: map.size, unassigned: items.length - map.size });
+    }
+    if (r.action === "import") {
+      // pasar al banco preguntas que la academia ya tiene escritas
+      if (r.folder_id) {
+        const { data: f } = await db.from("ai_folders").select("id, org_id").eq("id", r.folder_id).maybeSingle();
+        if (!f || f.org_id !== r.org_id) return json(req, 404, { ok: false, error: "folder_not_found" });
+      }
+      const out = await ask<{ preguntas: Parameters<typeof readImported>[0]; avisos: string[] }>(
+        client,
+        SYSTEM_IMPORT,
+        [{ type: "text", text: importPrompt(r.text) }],
+        IMPORT_SCHEMA,
+      );
+      const { questions, dropped, noAnswer } = readImported(out.data.preguntas ?? []);
+      await settle(out.model, out.input, out.output);
+      if (!questions.length) return json(req, 422, { ok: false, error: noAnswer ? "import_no_answers" : "ai_empty" });
+      const { data: rows, error } = await db
+        .from("ai_items")
+        .insert(questions.map((q) => ({ org_id: r.org_id, folder_id: r.folder_id, material_id: null, kind: "test", topic: q.tema, payload: { ...q, importada: true } })))
+        .select("*");
+      if (error) return json(req, 500, { ok: false, error: "save_failed" });
+      return json(req, 200, { ok: true, items: rows, dropped, no_answer: noAnswer, notes: out.data.avisos ?? [] });
+    }
+    if (r.action === "explain") {
+      // añadir explicación y fundamento a preguntas del banco
+      const [{ data: rows }, { data: found }] = await Promise.all([
+        db.from("ai_items").select("id, org_id, kind, payload").in("id", r.item_ids),
+        r.material_ids.length
+          ? db.from("ai_materials").select("id, org_id, kind, title, content").in("id", r.material_ids)
+          : Promise.resolve({ data: [] as { id: string; org_id: string; kind: string; title: string; content: string }[] }),
+      ]);
+      const items = (rows ?? []).filter((i) => i.org_id === r.org_id && i.kind === "test");
+      if (!items.length) return json(req, 404, { ok: false, error: "item_not_found" });
+      const materials = (found ?? []).filter((m) => m.org_id === r.org_id && m.kind === "temario").sort((a, b) => a.id.localeCompare(b.id));
+      if (materials.length !== r.material_ids.length) return json(req, 404, { ok: false, error: "material_not_found" });
+      const source = materials.map((m) => m.content).join("\n\n");
+      if (source.length > MAX_CONTEXT_CHARS) return json(req, 413, { ok: false, error: "ai_context_too_big" });
+      const questions = items.map((i) => i.payload as TestQuestion);
+      const out = await ask<{ explicaciones: Parameters<typeof applyExplanations>[1] }>(
+        client,
+        SYSTEM_EXPLAIN,
+        [
+          ...materials.map((m, i) => ({
+            type: "text" as const,
+            text: `<temario titulo="${m.title.replace(/"/g, "'")}">\n${m.content}\n</temario>`,
+            ...(i === materials.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}),
+          })),
+          { type: "text" as const, text: explainPrompt(questions) },
+        ],
+        EXPLAIN_SCHEMA,
+      );
+      await settle(out.model, out.input, out.output);
+      const done = applyExplanations(questions, out.data.explicaciones ?? [], source);
+      let explained = 0;
+      let flagged = 0;
+      for (let i = 0; i < items.length; i++) {
+        const q = done[i];
+        if (!q) continue;
+        // el permiso ya se ha comprobado al leer la pregunta con la sesión de quien llama
+        const { error } = await admin.from("ai_items").update({ payload: q }).eq("id", items[i].id).eq("org_id", r.org_id);
+        if (error) return json(req, 500, { ok: false, error: "save_failed" });
+        if (q.explicacion) explained++;
+        if (q.revisar) flagged++;
+      }
+      return json(req, 200, { ok: true, explained, flagged, total: items.length });
     }
     if (r.action === "generate") {
       const [{ data: found }, { data: folderRows }, { data: settings }] =

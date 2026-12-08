@@ -50,6 +50,8 @@ export interface Quiz {
   group_filter: string;
   max_attempts: number | null;
   case_weight: number;
+  /** Examen abierto que pide correo y teléfono antes de enviar (captación de contactos). */
+  ask_contact?: boolean;
   questions: QuizQuestion[];
   created_at: string;
 }
@@ -74,6 +76,8 @@ export interface QuizAttempt {
   n_blank: number;
   score: number;
   submitted_at: string;
+  contact_email?: string | null;
+  contact_phone?: string | null;
 }
 
 /** Resultado de un intento, tal como lo ve el alumno. */
@@ -106,6 +110,7 @@ interface QuizInfo {
   lang?: string | null;
   org: string;
   access: 'open' | 'roster';
+  ask_contact?: boolean;
   student: { name: string; group: string } | null;
   attempts_used: number;
   max_attempts: number | null;
@@ -247,8 +252,9 @@ export function attemptsCsv(quiz: Quiz, attempts: QuizAttempt[]): string {
     return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const letters = 'ABCDE';
-  const head = ['Alumno', 'Grupo', 'Nota', 'Aciertos', 'Errores', 'En blanco', 'Fecha', ...quiz.questions.map((q, i) => (isCase(q) ? `Caso ${i + 1}` : `P${i + 1}`))];
-  const rows = attempts.map((a) => [a.student_label, a.group_label, String(a.score).replace('.', ','), a.n_correct, a.n_wrong, a.n_blank, a.submitted_at.slice(0, 16).replace('T', ' '), ...quiz.questions.map((q, i) => (isCase(q) ? (a.cases?.find((c) => c.q === i)?.nota ?? '').toString().replace('.', ',') : a.answers[i] === null || a.answers[i] === undefined ? '' : letters[a.answers[i] as number]))]);
+  const contact = attempts.some((a) => a.contact_email);
+  const head = ['Alumno', ...(contact ? ['Correo', 'Teléfono'] : []), 'Grupo', 'Nota', 'Aciertos', 'Errores', 'En blanco', 'Fecha', ...quiz.questions.map((q, i) => (isCase(q) ? `Caso ${i + 1}` : `P${i + 1}`))];
+  const rows = attempts.map((a) => [a.student_label, ...(contact ? [a.contact_email ?? '', a.contact_phone ?? ''] : []), a.group_label, String(a.score).replace('.', ','), a.n_correct, a.n_wrong, a.n_blank, a.submitted_at.slice(0, 16).replace('T', ' '), ...quiz.questions.map((q, i) => (isCase(q) ? (a.cases?.find((c) => c.q === i)?.nota ?? '').toString().replace('.', ',') : a.answers[i] === null || a.answers[i] === undefined ? '' : letters[a.answers[i] as number]))]);
   return [head, ...rows].map((r) => r.map(cell).join(';')).join('\n');
 }
 
@@ -263,7 +269,8 @@ async function publicRpc<T>(fn: string, body: Record<string, unknown>): Promise<
   return (await res.json()) as T;
 }
 export const fetchQuiz = (code: string, pin = '') => (cleanQuizCode(code).length === 8 ? publicRpc<PublicQuiz>('quiz_public', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin) || null }) : Promise.resolve<PublicQuiz>({ status: 'not_found' }));
-export const submitQuiz = (code: string, pin: string, name: string, group: string, answers: Answer[]) => publicRpc<QuizResult>('quiz_submit', { p_code: cleanQuizCode(code), p_name: name, p_group: group, p_answers: answers, p_pin: cleanPin(pin) || null });
+export const submitQuiz = (code: string, pin: string, name: string, group: string, answers: Answer[], contact?: { email: string; phone: string; consent: boolean } | null) =>
+  publicRpc<QuizResult>('quiz_submit', { p_code: cleanQuizCode(code), p_name: name, p_group: group, p_answers: answers, p_pin: cleanPin(pin) || null, ...(contact ? { p_contact: contact } : {}) });
 export const fetchAttempt = (attemptId: string, token: string) => publicRpc<AttemptView | { status: 'not_found' }>('quiz_attempt', { p_attempt: attemptId, p_token: token });
 
 /** Pide la corrección con IA de los casos de un intento. Devuelve el intento ya corregido, o el código de error. */

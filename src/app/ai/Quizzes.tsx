@@ -29,6 +29,7 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
   // con alumnos en el curso, lo normal es que el examen sea para ellos
   const [access, setAccess] = useState<"open" | "roster">(students.length ? "roster" : "open");
   const [groupFilter, setGroupFilter] = useState("");
+  const [askContact, setAskContact] = useState(false);
   const [maxAttempts, setMaxAttempts] = useState("1");
   const [caseWeight, setCaseWeight] = useState(50);
   const [busy, setBusy] = useState(false);
@@ -68,6 +69,7 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
         minutes: minutes ? Math.min(600, Math.max(1, Math.trunc(Number(minutes)))) : null,
         show_results: showResults,
         access,
+        ask_contact: access === "open" && askContact,
         group_filter: access === "roster" ? groupFilter : "",
         max_attempts: access === "roster" && maxAttempts ? Math.min(20, Math.max(1, Math.trunc(Number(maxAttempts)))) : null,
         case_weight: caseWeight / 100,
@@ -204,6 +206,15 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
       </div>
       {access === "roster" && !students.length && <Notice tone="warn">{tr("Todavía no hay alumnos en la lista. Puedes crear el examen ahora y añadirlos después en «Alumnos»: hasta entonces nadie podrá entrar.")}</Notice>}
       {access === "open" && <p className="text-xs text-slate-500">{tr("Con el enlace abierto no se comprueba quién contesta ni cuántas veces. Para controlar la identidad y los intentos, usa la lista de alumnos.")}</p>}
+      {access === "open" && (
+        <label className="flex items-start gap-2 text-sm" data-testid="quiz-ask-contact">
+          <input type="checkbox" className="mt-1" checked={askContact} onChange={(e) => setAskContact(e.target.checked)} />
+          <span>
+            {tr("Pedir correo y teléfono antes de empezar (test gratuito para captar interesados)")}
+            <span className="block text-xs text-slate-500">{tr("Quien lo haga deja su correo (y su teléfono, si quiere) y acepta que le contactéis; ve su corrección al momento. Los contactos salen en los resultados y en el CSV. Sois responsables de esos datos: usadlos solo para lo que han aceptado.")}</span>
+          </span>
+        </label>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={tr("Penalización")}>
           <select className="input" value={penalty} onChange={(e) => setPenalty(Number(e.target.value))}>
@@ -391,6 +402,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
   const [gradingBusy, setGradingBusy] = useState(false);
   const [copiedLinks, setCopiedLinks] = useState(false);
   const hasCases = quiz.questions.some(isCase);
+  const hasContact = (attempts ?? []).some((a) => a.contact_email);
   const hasTest = quiz.questions.some((q) => !isCase(q));
   const pending = (attempts ?? []).filter((a) => a.status !== "corregido");
   // con lista de alumnos: quién puede entrar y quién falta
@@ -554,7 +566,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
             <table className="mt-3 w-full">
               <thead className="border-b border-slate-200">
                 <tr>
-                  {[tr("Alumno"), tr("Grupo"), tr("Nota"), ...(hasTest ? [tr("Aciertos"), tr("Errores"), tr("En blanco")] : []), ...(hasCases ? [tr("Casos")] : []), tr("Enviado"), ""].map((h, i) => (
+                  {[tr("Alumno"), ...(hasContact ? [tr("Contacto")] : []), tr("Grupo"), tr("Nota"), ...(hasTest ? [tr("Aciertos"), tr("Errores"), tr("En blanco")] : []), ...(hasCases ? [tr("Casos")] : []), tr("Enviado"), ""].map((h, i) => (
                     <th key={i} className="th">
                       {h}
                     </th>
@@ -569,6 +581,12 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
                         {a.student_label}
                       </button>
                     </td>
+                    {hasContact && (
+                      <td className="td text-xs text-slate-600">
+                        {a.contact_email}
+                        {a.contact_phone && <span className="block">{a.contact_phone}</span>}
+                      </td>
+                    )}
                     <td className="td text-slate-600">{a.group_label || "—"}</td>
                     {a.status !== "corregido" ? (
                       <td className="td">

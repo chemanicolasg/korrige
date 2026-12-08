@@ -45,6 +45,7 @@ import {
   level,
 } from "../../lib/ai";
 import { useSession } from "../AuthContext";
+import { ExplainButton, ImportQuestions } from "./BankTools";
 import OfficialExams from "./OfficialExams";
 import Panel, { PanelTarget } from "./Panel";
 import Quizzes from "./Quizzes";
@@ -595,12 +596,37 @@ function QuestionCard({ n, q }: { n: number | string; q: CheckedQuestion }) {
           </li>
         ))}
       </ol>
-      {q.origen ? (
-        <p className="mt-2">
-          <span className="badge bg-brand-50 text-brand-800">
-            {tr("Examen oficial")} · {q.origen}
-          </span>
-        </p>
+      {q.origen || q.importada ? (
+        <div className="mt-2 space-y-1.5">
+          <p>
+            <span className="badge bg-brand-50 text-brand-800">
+              {q.origen ? `${tr("Examen oficial")} · ${q.origen}` : tr("Importada")}
+            </span>
+          </p>
+          {q.fundamento && (
+            <p className="text-sm text-slate-700">
+              <b>{tr("Fundamento")}:</b> {q.fundamento}
+            </p>
+          )}
+          {q.cita_literal && q.cita_verificada && (
+            <blockquote className="border-l-[3px] border-slate-300 pl-3 text-sm italic text-slate-600">«{q.cita_literal}»</blockquote>
+          )}
+          {q.explicacion && <p className="text-sm text-slate-600">{q.explicacion}</p>}
+          {q.explicacion_ia && (
+            <p>
+              {q.cita_verificada ? (
+                <span className="badge bg-emerald-100 text-emerald-800">✓ {tr("Explicación de IA con cita localizada en el temario")}</span>
+              ) : (
+                <span className="badge bg-amber-100 text-amber-900">! {q.sin_temario ? tr("Explicación de IA sin temario: revísala") : tr("Explicación de IA: no se ha localizado una cita en el temario, revísala")}</span>
+              )}
+            </p>
+          )}
+          {q.revisar && (
+            <p className="rounded bg-red-50 px-2 py-1 text-sm text-red-800">
+              <b>{tr("Revisar")}:</b> {q.revisar}
+            </p>
+          )}
+        </div>
       ) : (
         <QuestionSource q={q} />
       )}
@@ -730,6 +756,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   /** Cuántos elementos del banco se pintan (un examen oficial puede traer cien preguntas). */
   const [visible, setVisible] = useState(30);
   const [official, setOfficial] = useState(false);
+  const [importing, setImporting] = useState(false);
   // las preguntas tipo test se piden en tandas de 20 (cada tanda es un uso), hasta 100 de una vez
   const BATCH = 20;
   const max = kind === "test" ? 100 : kind === "supuesto" ? 25 : 3;
@@ -1003,6 +1030,19 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           <button className="btn btn-sm" onClick={() => setOfficial(true)}>
             + {tr("Exámenes oficiales")}
           </button>
+          <button className="btn btn-sm" onClick={() => setImporting(true)} data-testid="bank-import-open">
+            + {tr("Importar vuestras preguntas")}
+          </button>
+          <ExplainButton
+            call={ctx.call}
+            items={shown}
+            materialIds={tooMuch ? [] : chosen.map((m) => m.id)}
+            onDone={ctx.reload}
+            onMessage={(ok, err) => {
+              setNotes(ok ? [ok] : []);
+              setError(err);
+            }}
+          />
           <button
             className="btn btn-sm"
             disabled={!shown.length}
@@ -1074,6 +1114,17 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           <button className="btn mt-3" onClick={() => setVisible((v) => v + 50)}>
             {tr("Ver más ({n} restantes)", { n: shown.length - visible })}
           </button>
+        )}
+        {importing && (
+          <ImportQuestions
+            call={ctx.call}
+            folderName={ctx.chain[ctx.chain.length - 1]?.name ?? tr("el banco general")}
+            onClose={() => setImporting(false)}
+            onDone={async () => {
+              setFilter("test");
+              await ctx.reload();
+            }}
+          />
         )}
         {official && (
           <OfficialExams

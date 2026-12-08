@@ -57,8 +57,23 @@ export function fetchCatalog(): Promise<CatalogEntry[]> {
 export async function fetchProgram(id: string): Promise<Program> {
   const r = await fetch(`/catalogo/g/${encodeURIComponent(id)}.json`);
   if (!r.ok) throw new Error('catalog');
-  return (await r.json()) as Program;
+  const p = (await r.json()) as Program;
+  return GENERALITAT_FORMATS[id] && !p.exam ? { ...p, exam: GENERALITAT_FORMATS[id] } : p;
 }
+
+/**
+ * Formato del examen de los cuerpos generales de la Generalitat, turno libre, según la última
+ * convocatoria (Resolució PRE/212/2026, DOGC 9595 de 2.2.2026, registro 870, base 8.3.1): un único
+ * test teórico-práctico de cuatro opciones en el que cada error resta 1/4. Los datos abiertos del
+ * catálogo no lo traen, así que se añade aquí por identificador de programa.
+ */
+export const GENERALITAT_FORMATS: Record<string, NonNullable<Program['exam']>> = {
+  '2022304ce': { questions: 100, minutes: 240, penalty: 0.25 }, // cos superior (A1)
+  '2022340ce': { questions: 100, minutes: 240, penalty: 0.25 }, // cos de gestió (A2)
+  '2022355c': { questions: 75, minutes: 165, penalty: 0.25 }, // cos administratiu (C1)
+  '2022361c': { questions: 75, minutes: 165, penalty: 0.25 }, // cos auxiliar (C2)
+  '2022365c': { questions: 60, minutes: 130, penalty: 0.25 }, // cos subaltern
+};
 
 const fold = (s: string) =>
   s

@@ -14,6 +14,9 @@ import {
   OFFICIAL_STYLE,
   SUPUESTO_SCHEMA,
   SYSTEM_GENERATE,
+  applyExplanations,
+  explainPrompt,
+  readImported,
 } from "../supabase/functions/_shared/ai";
 import {
   AiGrading,
@@ -886,5 +889,49 @@ describe("banco como hoja de cálculo", () => {
     expect(lines).toHaveLength(3);
     expect(lines[1]).toBe('"Plazos";"";"¿Plazo; máximo?";"Uno";"Dos ""bis""";"Tres";"";"";"B";"art. 21";"Porque sí";""');
     expect(lines[2]).toContain('"La Sra. Pons presenta un escrito.";"¿Qué hace?"');
+  });
+});
+
+describe("importar y explicar preguntas", () => {
+  it("valida las peticiones", () => {
+    expect(parseRequest({ action: "import", org_id: ORG, text: "corto" })).toEqual({ ok: false, error: "text" });
+    const ok = parseRequest({ action: "import", org_id: ORG, folder_id: null, text: " " + "x".repeat(50) });
+    expect(ok.ok && ok.req.action === "import" && ok.req.text.length).toBe(50);
+    expect(parseRequest({ action: "explain", org_id: ORG, item_ids: [] })).toEqual({ ok: false, error: "item_ids" });
+    expect(parseRequest({ action: "explain", org_id: ORG, item_ids: Array(26).fill(0).map((_, i) => MAT.slice(0, -2) + String(10 + i)) })).toEqual({ ok: false, error: "item_ids" });
+    const ex = parseRequest({ action: "explain", org_id: ORG, item_ids: [MAT, MAT] });
+    expect(ex.ok && ex.req.action === "explain" && [ex.req.item_ids, ex.req.material_ids]).toEqual([[MAT], []]);
+  });
+  it("solo importa las preguntas que traen su respuesta", () => {
+    const r = readImported([
+      { enunciado: " ¿Plazo? ", opciones: ["Un mes", " Tres meses ", ""], correcta: 1, tema: "Tema 4" },
+      { enunciado: "Sin respuesta", opciones: ["a", "b"], correcta: -1 },
+      { enunciado: "Fuera de rango", opciones: ["a", "b"], correcta: 2 },
+      { enunciado: "", opciones: ["a", "b"], correcta: 0 },
+      { enunciado: "Una opción", opciones: ["a"], correcta: 0 },
+    ]);
+    expect([r.questions.length, r.noAnswer, r.dropped]).toEqual([1, 2, 2]);
+    expect(r.questions[0]).toEqual({ enunciado: "¿Plazo?", opciones: ["Un mes", "Tres meses"], correcta: 1, fundamento: "", cita_literal: "", explicacion: "", tema: "Tema 4" });
+  });
+  it("aplica las explicaciones sin pisar el fundamento y solo guarda citas que están en el temario", () => {
+    const q = (fundamento = "") => ({ enunciado: "¿Plazo?", opciones: ["Uno", "Tres"], correcta: 1, fundamento, cita_literal: "", explicacion: "", tema: "" });
+    const temario = "Artículo 21. El plazo máximo será de tres meses cuando la norma no fije otro.";
+    const out = [
+      { pregunta: 1, explicacion: "Son tres meses.", fundamento: "art. 21.3", cita_literal: "El plazo máximo será de tres meses", revisar: "" },
+      { pregunta: 2, explicacion: "Son tres meses.", fundamento: "art. 99", cita_literal: "una cita que no está en el texto", revisar: "La norma ha cambiado." },
+      { pregunta: 3, explicacion: "", fundamento: "", cita_literal: "", revisar: "" },
+      { pregunta: 9, explicacion: "No existe", fundamento: "", cita_literal: "", revisar: "" },
+    ];
+    const [a, b, c] = applyExplanations([q(), q("art. 21 (oficial)"), q()], out, temario);
+    expect(a).toMatchObject({ explicacion: "Son tres meses.", fundamento: "art. 21.3", cita_verificada: true, explicacion_ia: true });
+    expect(a?.sin_temario).toBeUndefined();
+    expect(b).toMatchObject({ fundamento: "art. 21 (oficial)", cita_literal: "", revisar: "La norma ha cambiado." });
+    expect(b?.cita_verificada).toBeUndefined();
+    expect(c).toBeNull();
+    const [d] = applyExplanations([q()], [out[0]], "");
+    expect(d).toMatchObject({ sin_temario: true, cita_literal: "" });
+  });
+  it("manda al modelo la respuesta que consta como correcta", () => {
+    expect(explainPrompt([{ enunciado: "¿Plazo?", opciones: ["Uno", "Tres"], correcta: 1 }])).toContain("Respuesta que consta como correcta: b");
   });
 });
