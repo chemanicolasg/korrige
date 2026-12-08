@@ -1,7 +1,7 @@
 /**
  * Catálogo de cursos: programas oficiales de oposiciones (los de la Generalitat de Catalunya,
- * sacados de sus datos abiertos con scripts/catalogo_generalitat.py), plantillas propias
- * (permiso de conducir) y programas pegados por la academia. Con cualquiera de ellos se crea
+ * sacados de sus datos abiertos con scripts/catalogo_generalitat.py, y los de Mossos, Estado,
+ * Justicia y Policía Nacional, con scripts/catalogo_otros.py) y programas pegados por la academia. Con cualquiera de ellos se crea
  * un curso con sus temas ya montados; el contenido de cada tema lo sube después la academia.
  */
 export interface ProgramTopic {
@@ -22,7 +22,10 @@ export interface CatalogEntry {
   year: string;
   regime: string;
   topics: number;
+  /** Administración que convoca (sin valor: Generalitat de Catalunya). */
+  body?: string;
 }
+export const entryBody = (e: CatalogEntry) => e.body ?? 'Generalitat de Catalunya';
 export interface Program extends Partial<CatalogEntry> {
   title: string;
   sections: ProgramSection[];
@@ -35,10 +38,14 @@ export interface Program extends Partial<CatalogEntry> {
 }
 
 let indexCache: Promise<CatalogEntry[]> | null = null;
+/** Todo el catálogo: primero los programas añadidos a mano (Mossos, Estado, Justicia…), luego los de la Generalitat. */
 export function fetchCatalog(): Promise<CatalogEntry[]> {
-  indexCache ??= fetch('/catalogo/index.json')
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('catalog'))))
-    .then((d: { entries: CatalogEntry[] }) => d.entries)
+  const load = (file: string) =>
+    fetch(`/catalogo/${file}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('catalog'))))
+      .then((d: { entries: CatalogEntry[] }) => d.entries);
+  indexCache ??= Promise.all([load('extra.json'), load('index.json')])
+    .then(([extra, main]) => [...extra, ...main])
     .catch((e) => {
       indexCache = null;
       throw e;
@@ -59,7 +66,7 @@ const fold = (s: string) =>
 /** Busca en el catálogo: todas las palabras escritas tienen que aparecer (sin distinguir acentos). */
 export function searchCatalog(entries: CatalogEntry[], query: string, group = ''): CatalogEntry[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  return entries.filter((e) => (!group || e.group === group) && words.every((w) => fold(`${e.title} ${e.part} ${e.group} ${e.year}`).includes(w)));
+  return entries.filter((e) => (!group || e.group === group) && words.every((w) => fold(`${e.title} ${entryBody(e)} ${e.part} ${e.group} ${e.year}`).includes(w)));
 }
 
 /**
@@ -115,40 +122,3 @@ export function planFolders(sections: ProgramSection[]): FolderPlan[] {
   return parts.map((s, i) => ({ name: (s.name || `Parte ${i + 1}`).slice(0, MAX_NAME), instructions: '', children: topics(s) }));
 }
 export const countTopics = (sections: ProgramSection[]) => sections.reduce((n, s) => n + s.topics.length, 0);
-
-/** Plantillas propias: cursos que no son una oposición del catálogo. */
-export const TEMPLATES: (Program & { id: string; description: string })[] = [
-  {
-    id: 'conducir-b',
-    title: 'Permiso de conducir B',
-    description: 'Test con el formato del examen teórico de tráfico: 3 opciones, enunciados cortos y situaciones de conducción.',
-    options: 3,
-    instructions:
-      'Formato del examen teórico del permiso de conducir: preguntas tipo test con 3 opciones (a, b, c) y una sola correcta. ' +
-      'Enunciados cortos y directos, en lenguaje llano y dirigidos a quien conduce: «¿Está permitido…?», «En una vía de doble sentido, ¿puede usted…?», «Si circula con niebla densa, ¿qué alumbrado debe utilizar?». ' +
-      'Muchas preguntas plantean una situación concreta de conducción. Las opciones son frases breves y a menudo empiezan por «Sí, …» o «No, …» con su condición. ' +
-      'No cites artículos ni uses lenguaje jurídico en el enunciado. No hay imágenes: si una pregunta necesita una señal o una escena, descríbela con palabras. ' +
-      'Un examen completo tiene 30 preguntas y se aprueba con 3 fallos como máximo.',
-    sections: [
-      {
-        name: '',
-        topics: [
-          'La vía y sus usuarios. Definiciones básicas',
-          'Señales de circulación: agentes, semáforos, señales verticales y marcas viales',
-          'Velocidad: límites, adecuación y distancia de seguridad',
-          'Prioridad de paso e intersecciones',
-          'Maniobras: incorporación, cambios de dirección y de sentido, marcha atrás',
-          'Adelantamientos',
-          'Parada y estacionamiento',
-          'Alumbrado y señalización óptica',
-          'Documentación, permisos y seguro',
-          'Factores de riesgo: alcohol, drogas, fatiga, distracciones y medicamentos',
-          'Usuarios vulnerables: peatones, ciclistas, motoristas y vehículos de movilidad personal',
-          'El vehículo: mecánica básica, mantenimiento, neumáticos y sistemas de seguridad',
-          'Accidentes: comportamiento y primeros auxilios',
-          'Conducción eficiente y medio ambiente',
-        ].map((text, i) => ({ n: i + 1, text })),
-      },
-    ],
-  },
-];

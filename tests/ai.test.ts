@@ -676,15 +676,53 @@ describe("catálogo de cursos", () => {
     expect(searchCatalog(all, "", "A1")).toHaveLength(1);
     expect(searchCatalog(all, "veterinaria")).toEqual([]);
   });
-  it("el catálogo publicado es coherente y la plantilla de conducir fija 3 opciones", async () => {
+  it("el catálogo publicado es coherente e incluye los programas añadidos a mano", async () => {
     const fs = await import("node:fs");
-    const { TEMPLATES } = await import("../src/lib/catalog");
     const index = JSON.parse(fs.readFileSync("public/catalogo/index.json", "utf8")) as { entries: { id: string; topics: number }[] };
     expect(index.entries.length).toBeGreaterThan(100);
     for (const e of index.entries.slice(0, 15)) {
       const p = JSON.parse(fs.readFileSync(`public/catalogo/g/${e.id}.json`, "utf8")) as { sections: { topics: { n: number; text: string }[] }[] };
       expect(p.sections.reduce((n, s) => n + s.topics.length, 0)).toBe(e.topics);
     }
-    expect(TEMPLATES[0].options).toBe(3);
+    const extra = JSON.parse(fs.readFileSync("public/catalogo/extra.json", "utf8")) as { entries: { id: string; topics: number; body: string }[] };
+    const byId = Object.fromEntries(extra.entries.map((e) => [e.id, e.topics]));
+    expect(byId["mossos-escala-basica"]).toBe(20);
+    expect(byId["age-auxiliar-2026"]).toBe(28);
+    expect(byId["justicia-auxilio-2025"]).toBe(26);
+    expect(byId["policia-nacional-escala-basica-2026"]).toBe(45);
+    for (const e of extra.entries) {
+      expect(e.body).toBeTruthy();
+      const p = JSON.parse(fs.readFileSync(`public/catalogo/g/${e.id}.json`, "utf8")) as { sections: { topics: unknown[] }[] };
+      expect(p.sections.reduce((n, s) => n + s.topics.length, 0)).toBe(e.topics);
+    }
+  });
+});
+
+describe("catálogo: programas añadidos a mano", () => {
+  it("cada programa se convierte en carpetas válidas (nombres únicos y de 80 caracteres como mucho)", async () => {
+    const fs = await import("node:fs");
+    const { planFolders } = await import("../src/lib/catalog");
+    const extra = JSON.parse(fs.readFileSync("public/catalogo/extra.json", "utf8")) as { entries: { id: string }[] };
+    for (const e of extra.entries) {
+      const p = JSON.parse(fs.readFileSync(`public/catalogo/g/${e.id}.json`, "utf8"));
+      const plan = planFolders(p.sections);
+      const check = (list: { name: string; instructions: string; children: unknown[] }[]) => {
+        expect(new Set(list.map((f) => f.name.toLowerCase())).size).toBe(list.length);
+        for (const f of list) {
+          expect(f.name.length).toBeGreaterThan(3);
+          expect(f.name.length).toBeLessThanOrEqual(80);
+          expect(f.instructions.length).toBeLessThanOrEqual(4000);
+        }
+      };
+      check(plan);
+      plan.forEach((f) => check(f.children as never));
+    }
+    const mossos = planFolders(JSON.parse(fs.readFileSync("public/catalogo/g/mossos-escala-basica.json", "utf8")).sections);
+    expect(mossos.map((f) => [f.name, f.children.length])).toEqual([
+      ["Àmbit A · Coneixements de l'entorn", 7],
+      ["Àmbit B · Institucional", 8],
+      ["Àmbit C · De seguretat i policia", 5],
+    ]);
+    expect(mossos[0].children[0].name).toBe("Tema 1. Història de Catalunya (part I)");
   });
 });

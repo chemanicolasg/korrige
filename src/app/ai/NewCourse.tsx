@@ -1,13 +1,13 @@
 /**
- * Crear un curso: desde el catálogo de programas oficiales de oposiciones, desde una plantilla
- * (permiso de conducir), pegando el programa de cualquier otra convocatoria, o en blanco.
+ * Crear un curso: desde el catálogo de programas oficiales de oposiciones, pegando el programa
+ * de cualquier otra convocatoria (o el índice de cualquier otro examen tipo test), o en blanco.
  * El curso se crea con sus temas ya montados; cada tema recuerda sus epígrafes oficiales.
  */
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ErrorBox, Field, Modal, Notice, Spinner } from "../../components/ui";
 import { tr } from "../../i18n/app";
 import { AiFolder } from "../../lib/ai";
-import { CatalogEntry, FolderPlan, Program, ProgramSection, TEMPLATES, countTopics, fetchCatalog, fetchProgram, parseProgram, planFolders, searchCatalog } from "../../lib/catalog";
+import { CatalogEntry, FolderPlan, Program, ProgramSection, countTopics, entryBody, fetchCatalog, fetchProgram, parseProgram, planFolders, searchCatalog } from "../../lib/catalog";
 import { useSession } from "../AuthContext";
 
 type Mode = "catalogo" | "otros" | "pegar";
@@ -77,8 +77,8 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
 
   const tabs: [Mode, string][] = [
     ["catalogo", tr("Oposiciones (catálogo)")],
-    ["otros", tr("Otros cursos")],
     ["pegar", tr("Pegar un programa")],
+    ["otros", tr("Curso en blanco")],
   ];
   const chosen = program ? program.sections.filter((_, i) => !skipped.includes(i)) : [];
   return (
@@ -153,9 +153,9 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
           </form>
         ) : mode === "catalogo" ? (
           <div className="space-y-3">
-            <p className="text-sm text-slate-600">{tr("Programas oficiales de las oposiciones de la Generalitat de Catalunya. Elige el vuestro y el curso se crea con todos sus temas.")}</p>
+            <p className="text-sm text-slate-600">{tr("Programas oficiales de oposiciones: Generalitat de Catalunya, Mossos d’Esquadra, Administración del Estado, Justicia y Policía Nacional. Elige el vuestro y el curso se crea con todos sus temas.")}</p>
             <div className="flex flex-wrap gap-2">
-              <input className="input min-w-0 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Buscar: auxiliar, administratiu, infermeria, geologia…")} aria-label={tr("Buscar")} autoFocus />
+              <input className="input min-w-0 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Buscar: mossos, auxiliar, justicia, policía, infermeria…")} aria-label={tr("Buscar")} autoFocus />
               <select className="input w-auto" value={group} onChange={(e) => setGroup(e.target.value)} aria-label={tr("Grupo")}>
                 <option value="">{tr("Todos los grupos")}</option>
                 {groups.map((g) => (
@@ -175,7 +175,7 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
                         <span className="min-w-0">
                           <span className="font-medium text-ink">{e.title}</span>
                           <span className="block text-xs text-slate-500">
-                            {e.part} · {e.group} · {e.year}
+                            {entryBody(e)} · {e.part} · {e.group} · {e.year}
                           </span>
                         </span>
                         <span className="shrink-0 text-xs text-slate-500">{tr("{n} temas", { n: e.topics })}</span>
@@ -188,42 +188,21 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
             )}
           </div>
         ) : mode === "otros" ? (
-          <div className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {TEMPLATES.map((t) => (
-                <button
-                  key={t.id}
-                  data-testid={`template-${t.id}`}
-                  className="rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-brand-600"
-                  onClick={() => {
-                    setProgram(t);
-                    setSkipped([]);
-                    setName(t.title);
-                  }}
-                >
-                  <span className="block font-semibold text-ink">{t.title}</span>
-                  <span className="mt-1 block text-sm text-slate-600">{t.description}</span>
-                  <span className="mt-2 block text-xs text-slate-500">{tr("{n} temas", { n: countTopics(t.sections) })}</span>
-                </button>
-              ))}
-              <form
-                className="rounded-xl border border-dashed border-slate-400 bg-white p-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (name.trim()) void create(name, []);
-                }}
-              >
-                <label className="block">
-                  <span className="block font-semibold text-ink">{tr("Curso en blanco")}</span>
-                  <span className="mt-1 block text-sm text-slate-600">{tr("Sin temas: los creas tú después.")}</span>
-                  <input className="input mt-2" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={tr("Nombre del curso")} />
-                </label>
-                <button className="btn-primary mt-2" disabled={!name.trim()}>
-                  {tr("Crear curso")}
-                </button>
-              </form>
-            </div>
-          </div>
+          <form
+            className="max-w-md space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim()) void create(name, []);
+            }}
+          >
+            <p className="text-sm text-slate-600">{tr("Un curso vacío, para cualquier examen tipo test. Los temas los creas tú después.")}</p>
+            <Field label={tr("Nombre del curso")}>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus />
+            </Field>
+            <button className="btn-primary" disabled={!name.trim()}>
+              {tr("Crear curso")}
+            </button>
+          </form>
         ) : (
           <form
             className="space-y-3"
@@ -232,9 +211,9 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
               if (name.trim() && pastedTopics.length) void create(name, [{ name: "", topics: pastedTopics }]);
             }}
           >
-            <p className="text-sm text-slate-600">{tr("Para cualquier otra oposición (Mossos, Estado, ayuntamientos…): copia el programa de la convocatoria o del boletín oficial y pégalo aquí. Cada tema tiene que empezar por «Tema 1», «Tema 2»… o por «1.», «2.»…")}</p>
+            <p className="text-sm text-slate-600">{tr("Para cualquier oposición o examen que no esté en el catálogo: copia el programa de la convocatoria o el índice de temas y pégalo aquí. Cada tema tiene que empezar por «Tema 1», «Tema 2»… o por «1.», «2.»…")}</p>
             <Field label={tr("Nombre del curso")}>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required placeholder={tr("Mossos d’Esquadra 2027")} />
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required placeholder={tr("Policía local 2027")} />
             </Field>
             <Field label={tr("Programa")} hint={pasted ? tr("{n} temas detectados", { n: pastedTopics.length }) : undefined}>
               <textarea className="input min-h-[12rem] font-mono text-xs" value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={"Tema 1. La Constitució espanyola de 1978: estructura i contingut…\nTema 2. L’Estatut d’autonomia de Catalunya…"} />
