@@ -634,3 +634,57 @@ describe("alumnos por curso", () => {
     expect(courseStudents(all, en, "otro")).toEqual([]);
   });
 });
+
+describe("catálogo de cursos", () => {
+  it("lee un programa pegado con «Tema N» y une sus líneas", async () => {
+    const { parseProgram } = await import("../src/lib/catalog");
+    const t = parseProgram("Programa de la convocatoria\n\nTema 1. La Constitución española de 1978:\nestructura y contenido.\nTema 2\nEl Estatuto de autonomía.\n\nTEMA 3: Procedimiento administrativo. 1. Fases. 2. Plazos.");
+    expect(t).toEqual([
+      { n: 1, text: "La Constitución española de 1978: estructura y contenido." },
+      { n: 2, text: "El Estatuto de autonomía." },
+      { n: 3, text: "Procedimiento administrativo. 1. Fases. 2. Plazos." },
+    ]);
+  });
+  it("lee una lista numerada sin la palabra «Tema» y no confunde números sueltos", async () => {
+    const { parseProgram } = await import("../src/lib/catalog");
+    const t = parseProgram("1. La vía y sus usuarios\n2. Señales: en total hay\n30. tipos distintos\n3. Velocidad");
+    expect(t.map((x) => x.n)).toEqual([1, 2, 3]);
+    expect(t[1].text).toBe("Señales: en total hay 30. tipos distintos");
+  });
+  it("pone nombre a cada tema y monta las carpetas, con partes si hay varias", async () => {
+    const { topicName, planFolders, topicInstructions, countTopics } = await import("../src/lib/catalog");
+    expect(topicName({ n: 3, text: "Transparència i accés a la informació pública: principis generals. Regulació de la transparència." })).toBe("Tema 3. Transparència i accés a la informació pública");
+    const long = topicName({ n: 12, text: "Organització de l'Administració de la Generalitat de Catalunya i del seu sector públic institucional" });
+    expect(long.length).toBeLessThanOrEqual(80);
+    expect(long.endsWith("…")).toBe(true);
+    expect(topicInstructions({ n: 1, text: "A. B." })).toContain("Epígrafes del programa oficial de este tema: A. B.");
+    const one = [{ name: "", topics: [{ n: 1, text: "Uno" }, { n: 2, text: "Dos" }] }];
+    expect(planFolders(one).map((f) => f.name)).toEqual(["Tema 1. Uno", "Tema 2. Dos"]);
+    const two = [{ name: "Part comuna", topics: [{ n: 1, text: "Uno" }] }, { name: "Part específica, opció jurídica", topics: [{ n: 1, text: "Uno" }] }];
+    const plan = planFolders(two);
+    expect(plan.map((f) => [f.name, f.children.length])).toEqual([["Part comuna", 1], ["Part específica, opció jurídica", 1]]);
+    expect(countTopics(two)).toBe(2);
+    // dos temas con el mismo nombre en la misma parte no chocan
+    const dup = planFolders([{ name: "", topics: [{ n: 1, text: "Uno" }, { n: 1, text: "Uno" }] }]);
+    expect(new Set(dup.map((f) => f.name.toLowerCase())).size).toBe(2);
+  });
+  it("busca en el catálogo sin distinguir acentos ni mayúsculas", async () => {
+    const { searchCatalog } = await import("../src/lib/catalog");
+    const e = (title: string, group: string) => ({ id: title, title, part: "General", group, year: "2022", regime: "", topics: 10 });
+    const all = [e("Cos auxiliar d'administració · Auxiliar administrativa", "C2"), e("Cos de titulació superior · Geologia", "A1")];
+    expect(searchCatalog(all, "AUXILIAR administracio").map((x) => x.group)).toEqual(["C2"]);
+    expect(searchCatalog(all, "", "A1")).toHaveLength(1);
+    expect(searchCatalog(all, "veterinaria")).toEqual([]);
+  });
+  it("el catálogo publicado es coherente y la plantilla de conducir fija 3 opciones", async () => {
+    const fs = await import("node:fs");
+    const { TEMPLATES } = await import("../src/lib/catalog");
+    const index = JSON.parse(fs.readFileSync("public/catalogo/index.json", "utf8")) as { entries: { id: string; topics: number }[] };
+    expect(index.entries.length).toBeGreaterThan(100);
+    for (const e of index.entries.slice(0, 15)) {
+      const p = JSON.parse(fs.readFileSync(`public/catalogo/g/${e.id}.json`, "utf8")) as { sections: { topics: { n: number; text: string }[] }[] };
+      expect(p.sections.reduce((n, s) => n + s.topics.length, 0)).toBe(e.topics);
+    }
+    expect(TEMPLATES[0].options).toBe(3);
+  });
+});

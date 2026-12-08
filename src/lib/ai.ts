@@ -28,6 +28,8 @@ export {
 /** Curso, tema o carpeta del asistente. */
 export interface AiFolder extends FolderNode {
   org_id: string;
+  /** Opciones por defecto de las preguntas tipo test que se generen aquí (y por debajo). */
+  n_options?: number | null;
   created_at: string;
 }
 /** Columnas de un material sin su texto (que puede pesar mucho y solo se carga al abrirlo). */

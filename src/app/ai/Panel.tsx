@@ -2,12 +2,13 @@
  * Panel del asistente: lo primero que se ve. En la organización, los cursos en tarjetas
  * (una oposición, un curso). Dentro de un curso o tema, qué se puede hacer y por dónde empezar.
  */
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
 import { ErrorBox } from "../../components/ui";
 import { tr } from "../../i18n/app";
 import { AiFolder, AiGrading, AiItem, AiMaterial, folderSubtree, levelName, scopeMaterials } from "../../lib/ai";
 import { Enrollment, courseStudents, Student } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
+import NewCourse from "./NewCourse";
 
 export type PanelTarget = "materiales" | "generar" | "examenes" | "examen-nuevo" | "alumnos" | "corregir" | "resultados";
 
@@ -72,8 +73,7 @@ function Step({ n, done, title, text, action, onClick }: { n: number; done: bool
 export default function Panel({ folders, chain, folderId, materials, items, gradings, admin, open, go, reload }: Props) {
   const { db, org } = useSession();
   const [extra, setExtra] = useState<Extra>({ quizzes: [], attempts: [], students: [], enrollments: [] });
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
@@ -109,24 +109,6 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
   );
 
   const courses = folders.filter((f) => !f.parent_id).sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
-  async function createCourse(e: FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setBusy(true);
-    setError("");
-    try {
-      const [f] = await db.insert<AiFolder>("ai_folders", { org_id: org.id, parent_id: null, name: name.trim() });
-      setName("");
-      await reload();
-      open(f.id);
-    } catch (err) {
-      const msg = (err as Error).message;
-      setError(/duplicate|unique|23505/i.test(msg) ? tr("Ya hay un curso con ese nombre.") : msg);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const c = count(folderId);
   const current = chain[chain.length - 1];
   const hasSyllabus = useMemo(() => {
@@ -169,20 +151,30 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
               );
             })}
             {admin && (
-              <form onSubmit={createCourse} className="flex flex-col rounded-xl border border-dashed border-slate-400 bg-white p-5" data-testid="panel-nuevo-curso">
-                <label className="block">
-                  <span className="text-base font-semibold text-ink">{tr("Nuevo curso")}</span>
-                  <span className="mt-1 block text-sm text-slate-600">{tr("Por ejemplo: «Mossos d’Esquadra 2027» o «Auxiliar administrativo C2».")}</span>
-                  <input className="input mt-3" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={tr("Nombre del curso")} />
-                </label>
-                <button className="btn-primary mt-3 self-start" disabled={busy || !name.trim()}>
-                  {tr("Crear curso")}
-                </button>
-              </form>
+              <button
+                type="button"
+                data-testid="panel-nuevo-curso"
+                onClick={() => setCreating(true)}
+                className="flex h-full flex-col rounded-xl border border-dashed border-slate-400 bg-white p-5 text-left hover:border-brand-600"
+              >
+                <span className="text-base font-semibold text-ink">+ {tr("Nuevo curso")}</span>
+                <span className="mt-1 text-sm text-slate-600">{tr("Elige una oposición del catálogo y se crea con todos sus temas, o pega el programa de la vuestra.")}</span>
+                <span className="mt-auto pt-4 text-sm font-medium text-brand-800">{tr("Crear curso")} →</span>
+              </button>
             )}
           </div>
           {!courses.length && !admin && <p className="mt-3 text-sm text-slate-500">{tr("Todavía no hay cursos. Un administrador puede crear el primero.")}</p>}
         </section>
+        {creating && (
+          <NewCourse
+            onClose={() => setCreating(false)}
+            onCreated={async (id) => {
+              setCreating(false);
+              await reload();
+              open(id);
+            }}
+          />
+        )}
         {courses.length > 0 && (
           <section>
             <h2 className="text-lg font-semibold">{tr("Toda la organización")}</h2>

@@ -720,7 +720,10 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const [what, setWhat] = useState<What>("teorica");
   const kind = what === "caso" || what === "supuesto" ? what : "test";
   const [count, setCount] = useState(10);
-  const [options, setOptions] = useState(4);
+  // las opciones por defecto las fija el curso o el tema (3 en un curso de permiso de conducir)
+  const [options, setOptions] = useState(
+    () => [...ctx.chain].reverse().find((f) => f.n_options)?.n_options ?? 4,
+  );
   const [difficulty, setDifficulty] = useState("media");
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
