@@ -32,6 +32,11 @@ export interface AiFolder extends FolderNode {
   org_id: string;
   /** Opciones por defecto de las preguntas tipo test que se generen aquí (y por debajo). */
   n_options?: number | null;
+  /** Portal del alumno abierto en este curso, y su código (korrige.es/p/CÓDIGO). */
+  practice?: boolean;
+  practice_code?: string | null;
+  /** Formato del examen oficial, para los simulacros. */
+  exam_format?: { questions?: number; minutes?: number; penalty?: number } | null;
   created_at: string;
 }
 /** Columnas de un material sin su texto (que puede pesar mucho y solo se carga al abrirlo). */

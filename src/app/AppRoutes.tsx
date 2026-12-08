@@ -15,6 +15,7 @@ const PlanPage = lazy(() => import('./PlanPage'));
 const CheckAnswers = lazy(() => import('./CheckAnswers'));
 const AiPage = lazy(() => import('./ai/AiPage'));
 const QuizPage = lazy(() => import('./QuizPage'));
+const PracticePage = lazy(() => import('./PracticePage'));
 const Demo = lazy(() => import('./Demo'));
 const DevOmr = lazy(() => import('./DevOmr'));
 
@@ -73,6 +74,9 @@ export default function AppRoutes() {
         <Route path="/e" element={<QuizPage />} />
         <Route path="/e/:code" element={<QuizPage />} />
         <Route path="/e/:code/:pin" element={<QuizPage />} />
+        {/* pública, sin sesión: portal del alumno de un curso (exámenes pendientes y práctica libre) */}
+        <Route path="/p/:code" element={<PracticePage />} />
+        <Route path="/p/:code/:pin" element={<PracticePage />} />
         <Route path="/dev/omr" element={<DevOmr />} />
         <Route path="*" element={<Private />} />
       </Routes>

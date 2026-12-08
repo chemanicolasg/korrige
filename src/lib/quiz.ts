@@ -134,7 +134,11 @@ export const isQuizItem = (it: AiItem) => it.kind === 'test' || it.kind === 'sup
 export const itemQuestionCount = (it: AiItem) => (it.kind === 'supuesto' ? (it.payload as SupuestoItem).situaciones.reduce((n, s) => n + s.preguntas.length, 0) : 1);
 
 /** Convierte lo elegido del banco en la lista de preguntas del examen, en ese orden. */
-export function quizQuestions(items: AiItem[]): QuizQuestion[] {
+/**
+ * @param topicOf nombre del tema (carpeta) de un elemento: es el «tema» de las preguntas que no traen
+ *                uno propio, como las de los exámenes oficiales repartidas por temas
+ */
+export function quizQuestions(items: AiItem[], topicOf: (it: AiItem) => string = () => ''): QuizQuestion[] {
   const one = (q: CheckedQuestion, intro: string): QuizQuestion => ({
     intro,
     enunciado: q.enunciado,
@@ -146,7 +150,10 @@ export function quizQuestions(items: AiItem[]): QuizQuestion[] {
   });
   const out: QuizQuestion[] = [];
   for (const it of items) {
-    if (it.kind === 'test') out.push(one(it.payload as CheckedQuestion, ''));
+    if (it.kind === 'test') {
+      const q = it.payload as CheckedQuestion;
+      out.push(one({ ...q, tema: topicOf(it) || q.tema }, ''));
+    }
     else if (it.kind === 'caso') {
       const c = it.payload as CaseItem;
       out.push({
@@ -292,4 +299,111 @@ export function courseStudents(students: Student[], enrollments: Enrollment[], c
   if (!courseId) return students;
   const ids = new Set(enrollments.filter((e) => e.folder_id === courseId).map((e) => e.student_id));
   return students.filter((s) => ids.has(s.id));
+}
+
+// ---------------------------------------------------------------------------
+// Portal del alumno: práctica libre (korrige.es/p/CÓDIGO)
+// ---------------------------------------------------------------------------
+export interface ExamFormat {
+  questions?: number;
+  minutes?: number;
+  penalty?: number;
+}
+export interface PracticeSession {
+  id: string;
+  course_id: string;
+  student_id: string;
+  questions: { enunciado: string; opciones: string[]; correcta: number; tema: string }[];
+  answers: (number | null)[] | null;
+  results: { tema: string; ok: boolean | null }[] | null;
+  n_correct: number | null;
+  n_wrong: number | null;
+  n_blank: number | null;
+  score: number | null;
+  created_at: string;
+  submitted_at: string | null;
+}
+export type PracticeInfo =
+  | { status: 'not_found' }
+  | { status: 'need_pin' | 'bad_pin'; course: string; org: string }
+  | {
+      status: 'ok';
+      course: string;
+      org: string;
+      student: { name: string; group: string };
+      exam_format: ExamFormat | null;
+      topics: { id: string; name: string; n: number }[];
+      /** Preguntas que están en el curso sin tema. */
+      loose: number;
+      quizzes: { code: string; title: string; questions: number; minutes: number | null; max_attempts: number | null; used: number; best: number | null }[];
+      history: { at: string; n: number; ok: number; score: number }[];
+      by_topic: { topic: string; n: number; ok: number }[];
+    };
+export type PracticeStart = { status: 'not_found' | 'limit' | 'empty' } | { status: 'ok'; session: string; questions: { enunciado: string; opciones: string[]; tema: string }[] };
+export type PracticeResult =
+  | { status: 'not_found' | 'invalid' }
+  | { status: 'ok'; score: number; n_correct: number; n_wrong: number; n_blank: number; answers: (number | null)[]; review: { correcta: number; explicacion: string; fundamento: string; origen: string }[] };
+
+export const practiceUrl = (code: string, pin = '') => `${typeof location === 'undefined' ? 'https://korrige.es' : location.origin}/p/${code}${pin ? `/${pin}` : ''}`;
+export const fetchPractice = (code: string, pin: string) => publicRpc<PracticeInfo>('practice_info', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin) || null });
+export const startPractice = (code: string, pin: string, folders: string[], n: number) => publicRpc<PracticeStart>('practice_start', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin), p_folders: folders, p_n: n });
+export const submitPractice = (code: string, pin: string, session: string, answers: (number | null)[]) => publicRpc<PracticeResult>('practice_submit', { p_code: cleanQuizCode(code), p_pin: cleanPin(pin), p_session: session, p_answers: answers });
+
+// ---------------------------------------------------------------------------
+// Ficha del alumno: todo lo que ha hecho, junto
+// ---------------------------------------------------------------------------
+export interface StudentStats {
+  /** Exámenes y test de práctica, del más antiguo al más reciente. */
+  timeline: { at: string; kind: 'examen' | 'practica'; title: string; score: number; questions: number }[];
+  exams: number;
+  practice: number;
+  avgExams: number | null;
+  avgPractice: number | null;
+  /** Aciertos por tema (tipo test), del más flojo al mejor. Solo temas con 3 respuestas o más. */
+  topics: { topic: string; n: number; ok: number; pct: number }[];
+  /** Media de los casos de desarrollo corregidos. */
+  avgCases: number | null;
+}
+export function studentStats(quizzes: Quiz[], attempts: QuizAttempt[], sessions: PracticeSession[]): StudentStats {
+  const byTopic = new Map<string, { n: number; ok: number }>();
+  const add = (topic: string, ok: boolean) => {
+    const key = topic.trim();
+    if (!key) return;
+    const t = byTopic.get(key) ?? { n: 0, ok: 0 };
+    t.n++;
+    if (ok) t.ok++;
+    byTopic.set(key, t);
+  };
+  const timeline: StudentStats['timeline'] = [];
+  const caseMarks: number[] = [];
+  const done = attempts.filter((a) => a.status === 'corregido');
+  for (const a of done) {
+    const quiz = quizzes.find((q) => q.id === a.quiz_id);
+    if (!quiz) continue;
+    timeline.push({ at: a.submitted_at, kind: 'examen', title: quiz.title, score: Number(a.score), questions: quiz.questions.length });
+    quiz.questions.forEach((q, i) => {
+      // una pregunta en blanco no cuenta ni a favor ni en contra del tema
+      if (!isCase(q) && a.answers[i] !== null && a.answers[i] !== undefined) add(q.tema, a.answers[i] === q.correcta);
+    });
+    for (const c of a.cases ?? []) caseMarks.push(Number(c.nota));
+  }
+  const played = sessions.filter((s) => s.submitted_at && s.score !== null);
+  for (const s of played) {
+    timeline.push({ at: s.submitted_at as string, kind: 'practica', title: '', score: Number(s.score), questions: s.questions.length });
+    for (const r of s.results ?? []) if (r.ok !== null) add(r.tema, r.ok);
+  }
+  timeline.sort((a, b) => a.at.localeCompare(b.at));
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null);
+  return {
+    timeline,
+    exams: done.length,
+    practice: played.length,
+    avgExams: avg(done.map((a) => Number(a.score))),
+    avgPractice: avg(played.map((s) => Number(s.score))),
+    topics: [...byTopic.entries()]
+      .filter(([, t]) => t.n >= 3)
+      .map(([topic, t]) => ({ topic, n: t.n, ok: t.ok, pct: (t.ok / t.n) * 100 }))
+      .sort((a, b) => a.pct - b.pct),
+    avgCases: avg(caseMarks),
+  };
 }

@@ -33,6 +33,8 @@ export interface Program extends Partial<CatalogEntry> {
   instructions?: string;
   /** Opciones por defecto de las preguntas tipo test. */
   options?: number;
+  /** Formato del examen oficial (para los simulacros): preguntas, minutos y penalización por error. */
+  exam?: { questions?: number; minutes?: number; penalty?: number };
   source?: string;
   resolution?: string;
 }

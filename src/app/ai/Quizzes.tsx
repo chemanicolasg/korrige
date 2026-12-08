@@ -6,6 +6,7 @@ import { AiFolder, AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessa
 import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
 import { pickRandom } from "../../lib/official";
 import { useSession } from "../AuthContext";
+import { MockForm, PortalBox, StudentProfile, topicOfItem } from "./StudentTools";
 
 const LETTERS = "ABCDE";
 const PENALTIES: [number, () => string][] = [
@@ -68,7 +69,7 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
         group_filter: access === "roster" ? groupFilter : "",
         max_attempts: access === "roster" && maxAttempts ? Math.min(20, Math.max(1, Math.trunc(Number(maxAttempts)))) : null,
         case_weight: caseWeight / 100,
-        questions: quizQuestions(chosen),
+        questions: quizQuestions(chosen, topicOfItem(folders, folders.find((f) => f.id === folderId && !f.parent_id)?.id ?? null)),
       });
       onCreated(q);
     } catch (err) {
@@ -238,12 +239,13 @@ type Course = { id: string; name: string } | null;
  * Alumnos. Dentro de un curso: sus matriculados (añadir a alguien lo matricula; si ya estaba en la
  * lista de la organización, conserva su código). Fuera de un curso: toda la lista de la organización.
  */
-function Students({ all, enrollments, course, onBack, onChanged }: { all: Student[]; enrollments: Enrollment[]; course: Course; onBack: () => void; onChanged: () => Promise<void> }) {
+function Students({ all, enrollments, course, courseFolder, quizzes, onBack, onChanged, onFolderChanged }: { all: Student[]; enrollments: Enrollment[]; course: Course; courseFolder: AiFolder | null; quizzes: Quiz[]; onBack: () => void; onChanged: () => Promise<void>; onFolderChanged: () => Promise<void> }) {
   const { db, org } = useSession();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [profile, setProfile] = useState<Student | null>(null);
   const students = useMemo(() => courseStudents(all, enrollments, course?.id), [all, enrollments, course]);
   const same = (s: Student, p: { name: string; group_label: string }) => s.name.toLowerCase() === p.name.toLowerCase() && s.group_label.toLowerCase() === p.group_label.toLowerCase();
   const parsed = useMemo(() => parseRoster(text), [text]);
@@ -277,6 +279,7 @@ function Students({ all, enrollments, course, onBack, onChanged }: { all: Studen
       setError((err as Error).message);
     }
   }
+  if (profile) return <StudentProfile student={profile} quizzes={quizzes} onBack={() => setProfile(null)} />;
   return (
     <div className="space-y-4" data-testid="quiz-students">
       <div className="flex flex-wrap items-center gap-2">
@@ -297,6 +300,7 @@ function Students({ all, enrollments, course, onBack, onChanged }: { all: Studen
         </button>
       </div>
       {course && <p className="text-sm text-slate-600">{tr("Estos son los alumnos matriculados en este curso: solo ellos pueden entrar en sus exámenes «solo para la lista».")}</p>}
+      {courseFolder && <PortalBox course={courseFolder} students={students} onChanged={onFolderChanged} />}
       <Notice>{tr("Cada alumno tiene un código personal de 6 caracteres. Con él entra en los exámenes que sean solo para la lista: así sabes quién contesta y puedes limitar los intentos. El mismo código le vale para todos sus exámenes.")}</Notice>
       <ErrorBox error={error} />
       <form onSubmit={add} className="card space-y-3 p-5">
@@ -322,7 +326,11 @@ function Students({ all, enrollments, course, onBack, onChanged }: { all: Studen
             <tbody className="divide-y divide-slate-100">
               {students.map((s) => (
                 <tr key={s.id}>
-                  <td className="td">{s.name}</td>
+                  <td className="td">
+                    <button className="text-left font-medium text-brand-800 hover:underline" onClick={() => setProfile(s)}>
+                      {s.name}
+                    </button>
+                  </td>
                   <td className="td text-slate-600">{s.group_label || "—"}</td>
                   <td className="td font-mono tracking-widest">{s.pin}</td>
                   <td className="td text-right">
@@ -651,7 +659,7 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
  * @param course  curso de la carpeta abierta (null en la raíz de la organización)
  * @param initial qué abrir al entrar: el formulario de examen nuevo o la lista de alumnos
  */
-export default function Quizzes({ items, folderId, folders, course, initial, inScope, goGenerate }: { items: AiItem[]; folderId: string | null; folders: AiFolder[]; course: Course; initial?: "nuevo" | "alumnos" | null; inScope: (folderId: string | null) => boolean; goGenerate: () => void }) {
+export default function Quizzes({ items, folderId, folders, course, initial, inScope, goGenerate, onFolderChanged }: { items: AiItem[]; folderId: string | null; folders: AiFolder[]; course: Course; onFolderChanged: () => Promise<void>; initial?: "nuevo" | "alumnos" | "simulacro" | null; inScope: (folderId: string | null) => boolean; goGenerate: () => void }) {
   const { db, org } = useSession();
   const [quizzes, setQuizzes] = useState<Quiz[] | null>(null);
   const [counts, setCounts] = useState<Record<string, { n: number; sum: number }>>({});
@@ -660,6 +668,8 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   const [roster, setRoster] = useState(initial === "alumnos");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(initial === "nuevo");
+  const [mock, setMock] = useState(initial === "simulacro");
+  const courseFolder = course ? (folders.find((f) => f.id === course.id) ?? null) : null;
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -692,7 +702,24 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   if (!quizzes) return error ? <ErrorBox error={error} onRetry={load} /> : <Spinner />;
   const mine = courseStudents(students, enrollments, course?.id);
   if (current) return <QuizDetail quiz={current} students={courseStudents(students, enrollments, current.course_id)} onBack={() => setOpenId(null)} onChanged={load} />;
-  if (roster) return <Students all={students} enrollments={enrollments} course={course} onBack={() => setRoster(false)} onChanged={load} />;
+  if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} quizzes={quizzes} onBack={() => setRoster(false)} onChanged={load} onFolderChanged={onFolderChanged} />;
+  if (mock)
+    return (
+      <MockForm
+        items={items}
+        folders={folders}
+        folderId={folderId}
+        course={courseFolder}
+        students={mine}
+        onCancel={() => setMock(false)}
+        onCreated={async (q) => {
+          setMock(false);
+          await load();
+          await onFolderChanged();
+          setOpenId(q.id);
+        }}
+      />
+    );
   if (creating)
     return (
       <NewQuiz
@@ -721,10 +748,13 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
     <div className="space-y-4" data-testid="ai-quizzes">
       <ErrorBox error={error} />
       <Notice>{tr("Monta un examen con preguntas del banco y envía el enlace a tus alumnos. Lo contestan desde el móvil o el ordenador, sin crear cuenta, y se corrige solo.")}</Notice>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="mr-auto text-base font-semibold">{tr("Exámenes en línea ({n})", { n: shown.length })}</h2>
         <button className="btn" onClick={() => setRoster(true)}>
           {tr("Alumnos ({n})", { n: mine.length })}
+        </button>
+        <button className="btn" onClick={() => setMock(true)} data-testid="quiz-mock">
+          {tr("Simulacro en un clic")}
         </button>
         <button className="btn-primary" onClick={() => (items.some(isQuizItem) ? setCreating(true) : goGenerate())}>
           {items.some(isQuizItem) ? tr("Nuevo examen") : tr("Generar preguntas primero")}

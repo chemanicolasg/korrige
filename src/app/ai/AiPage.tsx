@@ -2063,6 +2063,8 @@ export default function AiPage() {
             go={(to: PanelTarget) =>
               to === "examen-nuevo"
                 ? go("examenes", ctx.folderId, "nuevo")
+                : to === "simulacro"
+                  ? go("examenes", ctx.folderId, "simulacro")
                 : to === "alumnos"
                   ? go("examenes", ctx.folderId, "alumnos")
                   : go(to, ctx.folderId)
@@ -2083,7 +2085,8 @@ export default function AiPage() {
             folderId={ctx.folderId}
             folders={ctx.folders}
             course={ctx.chain[0] ? { id: ctx.chain[0].id, name: ctx.chain[0].name } : null}
-            initial={view === "nuevo" || view === "alumnos" ? view : null}
+            initial={view === "nuevo" || view === "alumnos" || view === "simulacro" ? view : null}
+            onFolderChanged={ctx.reload}
             inScope={ctx.inScope}
             goGenerate={() => setTab("generar")}
           />

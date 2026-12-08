@@ -817,3 +817,40 @@ describe("repartir preguntas por temas", () => {
     expect(exam.items[0].opciones[exam.items[0].correcta]).toBe("Occidental.");
   });
 });
+
+describe("ficha del alumno", () => {
+  it("junta exámenes y práctica: evolución, medias y temas de peor a mejor", async () => {
+    const { studentStats } = await import("../src/lib/quiz");
+    const base = { opciones: ["a", "b"], fundamento: "", explicacion: "", intro: "" };
+    const quiz = {
+      id: "z", org_id: ORG, folder_id: null, title: "Simulacro 1", code: "", open: true, show_results: true, penalty: 0, minutes: null, access: "roster" as const, group_filter: "", max_attempts: 1, case_weight: 0.5, created_at: "",
+      questions: [
+        { ...base, enunciado: "P1", correcta: 0, tema: "Plazos" },
+        { ...base, enunciado: "P2", correcta: 1, tema: "Plazos" },
+        { ...base, enunciado: "P3", correcta: 0, tema: "Silencio" },
+        { ...base, tipo: "desarrollo" as const, enunciado: "Caso", opciones: [], correcta: -1, tema: "Casos" },
+      ],
+    };
+    const att = (id: string, answers: (number | string | null)[], score: number, at: string, status: "corregido" | "pendiente" = "corregido") => ({ id, quiz_id: "z", student_id: "s", student_label: "x", group_label: "", answers, status, test_score: score, cases: [{ q: 3, nota: 4, payload: null }], n_correct: 0, n_wrong: 0, n_blank: 0, score, submitted_at: at });
+    const ses = (id: string, results: { tema: string; ok: boolean | null }[], score: number | null, at: string | null) => ({ id, course_id: "c", student_id: "s", questions: results.map((r) => ({ enunciado: "", opciones: [], correcta: 0, tema: r.tema })), answers: null, results, n_correct: null, n_wrong: null, n_blank: null, score, created_at: at ?? "", submitted_at: at });
+    const s = studentStats(
+      [quiz],
+      [att("a1", [0, 0, null, "texto"], 5, "2026-12-01T10:00:00Z"), att("a2", [0, 1, 0, "texto"], 9, "2026-12-05T10:00:00Z"), att("a3", [1, 1, 1, ""], 0, "2026-12-06T10:00:00Z", "pendiente")],
+      [ses("p1", [{ tema: "Plazos", ok: false }, { tema: "Silencio", ok: true }, { tema: "Silencio", ok: null }, { tema: "", ok: true }], 5, "2026-12-03T10:00:00Z"), ses("p2", [{ tema: "Plazos", ok: true }], null, null)],
+    );
+    expect(s.exams).toBe(2);
+    expect(s.practice).toBe(1);
+    expect(s.avgExams).toBe(7);
+    expect(s.avgPractice).toBe(5);
+    expect(s.avgCases).toBe(4);
+    expect(s.timeline.map((x) => [x.kind, x.score])).toEqual([["examen", 5], ["practica", 5], ["examen", 9]]);
+    // Plazos: 3 de 5 (4 de exámenes + 1 de práctica); Silencio: 2 de 2 (una en blanco no cuenta) → no llega a 3 y no sale
+    expect(s.topics).toEqual([{ topic: "Plazos", n: 5, ok: 3, pct: 60 }]);
+  });
+  it("las preguntas sin tema propio toman el de su carpeta al entrar en un examen", async () => {
+    const { quizQuestions } = await import("../src/lib/quiz");
+    const item = { id: "1", org_id: ORG, folder_id: "f1", material_id: null, kind: "test" as const, topic: "", created_at: "", payload: { enunciado: "P", opciones: ["a", "b"], correcta: 0, fundamento: "", cita_literal: "", explicacion: "", tema: "" } };
+    expect(quizQuestions([item], () => "Tema 4. Plazos")[0].tema).toBe("Tema 4. Plazos");
+    expect(quizQuestions([{ ...item, payload: { ...item.payload, tema: "Epígrafe propio" } }], () => "")[0].tema).toBe("Epígrafe propio");
+  });
+});

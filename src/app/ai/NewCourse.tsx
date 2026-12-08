@@ -51,11 +51,11 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
   }
 
   /** Crea el curso y, debajo, sus partes y temas. */
-  async function create(courseName: string, sections: ProgramSection[], extra: { instructions?: string; options?: number } = {}) {
+  async function create(courseName: string, sections: ProgramSection[], extra: { instructions?: string; options?: number; exam?: Program["exam"] } = {}) {
     setBusy(tr("Creando el curso…"));
     setError("");
     try {
-      const [course] = await db.insert<AiFolder>("ai_folders", { org_id: org.id, parent_id: null, name: courseName.trim().slice(0, 80), instructions: extra.instructions ?? "", n_options: extra.options ?? null });
+      const [course] = await db.insert<AiFolder>("ai_folders", { org_id: org.id, parent_id: null, name: courseName.trim().slice(0, 80), instructions: extra.instructions ?? "", n_options: extra.options ?? null, exam_format: extra.exam ?? null });
       const addAll = async (parent: string, plan: FolderPlan[]) => {
         if (!plan.length) return;
         const rows = await db.insert<AiFolder>("ai_folders", plan.map((f) => ({ org_id: org.id, parent_id: parent, name: f.name, instructions: f.instructions })));
@@ -101,7 +101,7 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
             className="space-y-4"
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
-              void create(name, chosen, { instructions: program.instructions, options: program.options });
+              void create(name, chosen, { instructions: program.instructions, options: program.options, exam: program.exam });
             }}
           >
             <Field label={tr("Nombre del curso")}>

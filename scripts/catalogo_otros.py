@@ -131,6 +131,8 @@ SOURCES = [
     dict(id="mossos-escala-basica", title="Mossos d'Esquadra · Mosso/a (escala bàsica)", body="Generalitat de Catalunya · Departament d'Interior", group="C1", year="2017",
          part="Prova de coneixements", resolution="Resolució INT/1219/2017, de 29 de maig (DOGC núm. 7382, d'1.6.2017): temari vigent per a les convocatòries de mosso/a",
          source="https://dogc.gencat.cat/ca/document-del-dogc/?documentId=788502",
+         # la subprueba de conocimientos oficial: 30 preguntas en 35 minutos (cuestionarios de 2023 y 2024)
+         exam={"questions": 30, "minutes": 35},
          load=lambda w: parse(between(dogc_lines(788502, w), r"^Annex$", r"^\(17\."), r"^Tema\s+[A-D]\.(\d{1,2})\s*(.*)$", r"^(Àmbit\s+[A-D])$", multiline=True)),
     age("I", "Cuerpo General Auxiliar de la Administración del Estado", "age-auxiliar-2026", "C2"),
     age("III", "Cuerpo General Administrativo de la Administración del Estado", "age-administrativo-2026", "C1"),
@@ -175,7 +177,7 @@ def main(work):
             sections[0]["name"] = ""
         entry = {k: src[k] for k in ("id", "title", "part", "group", "year", "body")} | {"regime": "Funcionari", "topics": n}
         index.append(entry)
-        extra = {"instructions": src["instructions"]} if src.get("instructions") else {}
+        extra = {k: src[k] for k in ("instructions", "exam") if src.get(k)}
         json.dump({**entry, **extra, "source": src["source"], "resolution": src["resolution"], "sections": sections},
                   open(os.path.join(OUT, "g", src["id"] + ".json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
         print(f"{src['id']}: {n} temas ·", " | ".join(f"{s['name'][:28]} ({len(s['topics'])})" for s in sections))
