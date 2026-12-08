@@ -1,0 +1,220 @@
+/**
+ * Panel del asistente: lo primero que se ve. En la organización, los cursos en tarjetas
+ * (una oposición, un curso). Dentro de un curso o tema, qué se puede hacer y por dónde empezar.
+ */
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { ErrorBox } from "../../components/ui";
+import { tr } from "../../i18n/app";
+import { AiFolder, AiGrading, AiItem, AiMaterial, folderSubtree, levelName, scopeMaterials } from "../../lib/ai";
+import { Enrollment, courseStudents, Student } from "../../lib/quiz";
+import { useSession } from "../AuthContext";
+
+export type PanelTarget = "materiales" | "generar" | "examenes" | "examen-nuevo" | "alumnos" | "corregir" | "resultados";
+
+interface Props {
+  folders: AiFolder[];
+  chain: AiFolder[];
+  folderId: string | null;
+  materials: AiMaterial[];
+  /** Banco y correcciones de la carpeta abierta (ya filtrados). */
+  items: AiItem[];
+  gradings: AiGrading[];
+  admin: boolean;
+  open: (id: string | null) => void;
+  go: (to: PanelTarget) => void;
+  reload: () => Promise<void>;
+}
+interface Extra {
+  quizzes: { id: string; folder_id: string | null }[];
+  attempts: { quiz_id: string }[];
+  students: Student[];
+  enrollments: Enrollment[];
+}
+
+function Card({ title, text, stat, action, primary, onClick, testid }: { title: string; text: string; stat?: string; action: string; primary?: boolean; onClick: () => void; testid: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testid}
+      className={`group flex h-full flex-col rounded-xl border p-5 text-left transition hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${primary ? "border-brand-700 bg-brand-700 text-white hover:bg-brand-800" : "border-slate-200 bg-white hover:border-brand-600"}`}
+    >
+      <span className={`text-base font-semibold ${primary ? "text-white" : "text-ink"}`}>{title}</span>
+      <span className={`mt-1 text-sm ${primary ? "text-brand-50" : "text-slate-600"}`}>{text}</span>
+      <span className="mt-auto flex items-end justify-between gap-3 pt-4">
+        <span className={`text-xs ${primary ? "text-brand-50" : "text-slate-500"}`}>{stat}</span>
+        <span className={`text-sm font-medium ${primary ? "text-white" : "text-brand-800"} group-hover:underline`}>{action} →</span>
+      </span>
+    </button>
+  );
+}
+
+function Step({ n, done, title, text, action, onClick }: { n: number; done: boolean; title: string; text: string; action: string; onClick: () => void }) {
+  return (
+    <li className="flex items-start gap-3 py-2.5">
+      <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${done ? "bg-emerald-600 text-white" : "border border-slate-300 text-slate-600"}`} aria-hidden>
+        {done ? "✓" : n}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-medium ${done ? "text-slate-500" : "text-ink"}`}>
+          {title}
+          {done && <span className="sr-only"> ({tr("hecho")})</span>}
+        </span>
+        <span className="block text-xs text-slate-500">{text}</span>
+      </span>
+      <button type="button" className={done ? "btn btn-sm" : "btn-primary btn-sm"} onClick={onClick}>
+        {action}
+      </button>
+    </li>
+  );
+}
+
+export default function Panel({ folders, chain, folderId, materials, items, gradings, admin, open, go, reload }: Props) {
+  const { db, org } = useSession();
+  const [extra, setExtra] = useState<Extra>({ quizzes: [], attempts: [], students: [], enrollments: [] });
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      db.select<Extra["quizzes"][number]>("ai_quizzes", { org_id: org.id }, { columns: "id, folder_id", limit: 2000 }),
+      db.select<Extra["attempts"][number]>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id", limit: 20000 }),
+      db.select<Student>("ai_students", { org_id: org.id }, { limit: 2000 }),
+      db.select<Enrollment>("ai_enrollments", { org_id: org.id }, { columns: "student_id, folder_id", limit: 20000 }),
+    ])
+      .then(([quizzes, attempts, students, enrollments]) => alive && setExtra({ quizzes, attempts, students, enrollments }))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [db, org.id]);
+
+  /** Recuento de lo que hay en una carpeta y en todo lo que cuelga de ella (null = toda la organización). */
+  const count = useMemo(
+    () => (id: string | null) => {
+      const sub = folderSubtree(folders, id);
+      const inside = (f: string | null) => !id || (!!f && sub.has(f));
+      const quizIds = new Set(extra.quizzes.filter((q) => inside(q.folder_id)).map((q) => q.id));
+      const course = id ? (folders.find((f) => f.id === id && !f.parent_id) ?? null) : null;
+      return {
+        topics: folders.filter((f) => f.parent_id === id).length,
+        docs: materials.filter((m) => inside(m.folder_id)).length,
+        quizzes: quizIds.size,
+        answers: extra.attempts.filter((a) => quizIds.has(a.quiz_id)).length,
+        students: courseStudents(extra.students, extra.enrollments, id ? (course?.id ?? chain[0]?.id) : null).length,
+      };
+    },
+    [folders, materials, extra, chain],
+  );
+
+  const courses = folders.filter((f) => !f.parent_id).sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+  async function createCourse(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const [f] = await db.insert<AiFolder>("ai_folders", { org_id: org.id, parent_id: null, name: name.trim() });
+      setName("");
+      await reload();
+      open(f.id);
+    } catch (err) {
+      const msg = (err as Error).message;
+      setError(/duplicate|unique|23505/i.test(msg) ? tr("Ya hay un curso con ese nombre.") : msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const c = count(folderId);
+  const current = chain[chain.length - 1];
+  const hasSyllabus = useMemo(() => {
+    const sc = scopeMaterials(materials, folders, folderId);
+    return [...sc.own, ...sc.below, ...sc.inherited].some((m) => m.kind === "temario");
+  }, [materials, folders, folderId]);
+  const grid = (children: ReactNode) => <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
+
+  const actions = grid(
+    <>
+      <Card testid="panel-nuevo-examen" primary title={tr("Nuevo examen en línea")} text={tr("Elige preguntas del banco y envía el enlace a tus alumnos. Se corrige solo.")} action={tr("Crear examen")} onClick={() => go("examen-nuevo")} />
+      <Card testid="panel-examenes" title={tr("Exámenes realizados")} text={tr("Consulta quién ha contestado, las notas y en qué falla más el grupo.")} stat={tr("{e} exámenes · {r} respuestas", { e: c.quizzes, r: c.answers })} action={tr("Ver exámenes")} onClick={() => go("examenes")} />
+      <Card testid="panel-generar" title={tr("Generar preguntas y casos")} text={tr("Preguntas tipo test, supuestos y casos prácticos a partir de vuestro temario.")} stat={tr("{n} en el banco", { n: items.length })} action={tr("Generar")} onClick={() => go("generar")} />
+      <Card testid="panel-materiales" title={tr("Temario e instrucciones")} text={tr("Sube el temario y los ejemplos, y deja escrito cómo queréis las preguntas.")} stat={tr("{n} documentos", { n: c.docs })} action={tr("Abrir materiales")} onClick={() => go("materiales")} />
+      <Card testid="panel-alumnos" title={current ? tr("Alumnos del curso") : tr("Alumnos")} text={tr("La lista de alumnos y su código personal para entrar en los exámenes.")} stat={tr("{n} alumnos", { n: c.students })} action={tr("Ver alumnos")} onClick={() => go("alumnos")} />
+      <Card testid="panel-resultados" title={tr("Errores frecuentes")} text={tr("Qué falla cada alumno y el grupo en los casos prácticos, por tema y tipo de error.")} stat={tr("{n} correcciones", { n: gradings.length })} action={tr("Ver resultados")} onClick={() => go("resultados")} />
+    </>,
+  );
+
+  if (!current)
+    return (
+      <div className="space-y-6" data-testid="ai-panel">
+        <ErrorBox error={error} />
+        <section>
+          <h2 className="text-lg font-semibold">{tr("Tus cursos")}</h2>
+          <p className="mt-1 text-sm text-slate-600">{tr("Un curso por cada oposición o grupo que preparáis. Cada curso tiene su temario, sus temas, sus exámenes y sus alumnos.")}</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {courses.map((f) => {
+              const k = count(f.id);
+              return (
+                <Card
+                  key={f.id}
+                  testid="panel-curso"
+                  title={f.name}
+                  text={tr("{t} temas · {d} documentos", { t: k.topics, d: k.docs })}
+                  stat={tr("{e} exámenes · {a} alumnos", { e: k.quizzes, a: k.students })}
+                  action={tr("Abrir curso")}
+                  onClick={() => open(f.id)}
+                />
+              );
+            })}
+            {admin && (
+              <form onSubmit={createCourse} className="flex flex-col rounded-xl border border-dashed border-slate-400 bg-white p-5" data-testid="panel-nuevo-curso">
+                <label className="block">
+                  <span className="text-base font-semibold text-ink">{tr("Nuevo curso")}</span>
+                  <span className="mt-1 block text-sm text-slate-600">{tr("Por ejemplo: «Mossos d’Esquadra 2027» o «Auxiliar administrativo C2».")}</span>
+                  <input className="input mt-3" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={tr("Nombre del curso")} />
+                </label>
+                <button className="btn-primary mt-3 self-start" disabled={busy || !name.trim()}>
+                  {tr("Crear curso")}
+                </button>
+              </form>
+            )}
+          </div>
+          {!courses.length && !admin && <p className="mt-3 text-sm text-slate-500">{tr("Todavía no hay cursos. Un administrador puede crear el primero.")}</p>}
+        </section>
+        {courses.length > 0 && (
+          <section>
+            <h2 className="text-lg font-semibold">{tr("Toda la organización")}</h2>
+            <p className="mb-3 mt-1 text-sm text-slate-600">{tr("Lo mismo, pero juntando todos los cursos. Para trabajar en uno concreto, ábrelo arriba.")}</p>
+            {actions}
+          </section>
+        )}
+      </div>
+    );
+
+  const depth = chain.length;
+  return (
+    <div className="space-y-6" data-testid="ai-panel">
+      <ErrorBox error={error} />
+      <section>
+        <h2 className="text-lg font-semibold">
+          <span className="mr-2 text-sm font-normal text-slate-500">{levelName(depth)}</span>
+          {current.name}
+        </h2>
+        <p className="mb-3 mt-1 text-sm text-slate-600">{tr("¿Qué quieres hacer?")}</p>
+        {actions}
+      </section>
+      <section className="card p-5" data-testid="panel-pasos">
+        <h2 className="text-base font-semibold">{tr("Primeros pasos")}</h2>
+        <ol className="mt-2 divide-y divide-slate-100">
+          <Step n={1} done={hasSyllabus} title={tr("Sube el temario")} text={tr("El PDF o Word del que saldrán las preguntas. Mejor un documento por tema.")} action={tr("Subir temario")} onClick={() => go("materiales")} />
+          <Step n={2} done={items.length > 0} title={tr("Genera preguntas y casos")} text={tr("Tipo test, supuestos o casos de desarrollo, con el formato del examen oficial.")} action={tr("Generar")} onClick={() => go("generar")} />
+          <Step n={3} done={c.students > 0} title={tr("Añade a tus alumnos")} text={tr("Pega la lista: cada uno recibe un código personal para entrar.")} action={tr("Añadir alumnos")} onClick={() => go("alumnos")} />
+          <Step n={4} done={c.quizzes > 0} title={tr("Crea un examen en línea")} text={tr("Elige las preguntas, el tiempo y los intentos, y envía el enlace.")} action={tr("Crear examen")} onClick={() => go("examen-nuevo")} />
+          <Step n={5} done={c.answers > 0} title={tr("Consulta los resultados")} text={tr("Notas por alumno, preguntas más falladas y temas que hay que reforzar.")} action={tr("Ver exámenes")} onClick={() => go("examenes")} />
+        </ol>
+      </section>
+    </div>
+  );
+}

@@ -3,7 +3,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
 import { AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage } from "../../lib/ai";
-import { MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
+import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
 
 const LETTERS = "ABCDE";
@@ -169,22 +169,33 @@ function NewQuiz({ items, folderId, students, onCreated, onCancel }: { items: Ai
   );
 }
 
-/** Lista de alumnos de la organización: cada uno tiene un código personal que vale para todos sus exámenes. */
-function Students({ students, onBack, onChanged }: { students: Student[]; onBack: () => void; onChanged: () => Promise<void> }) {
+type Course = { id: string; name: string } | null;
+
+/**
+ * Alumnos. Dentro de un curso: sus matriculados (añadir a alguien lo matricula; si ya estaba en la
+ * lista de la organización, conserva su código). Fuera de un curso: toda la lista de la organización.
+ */
+function Students({ all, enrollments, course, onBack, onChanged }: { all: Student[]; enrollments: Enrollment[]; course: Course; onBack: () => void; onChanged: () => Promise<void> }) {
   const { db, org } = useSession();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const students = useMemo(() => courseStudents(all, enrollments, course?.id), [all, enrollments, course]);
+  const same = (s: Student, p: { name: string; group_label: string }) => s.name.toLowerCase() === p.name.toLowerCase() && s.group_label.toLowerCase() === p.group_label.toLowerCase();
   const parsed = useMemo(() => parseRoster(text), [text]);
-  const fresh = parsed.filter((p) => !students.some((s) => s.name.toLowerCase() === p.name.toLowerCase() && s.group_label.toLowerCase() === p.group_label.toLowerCase()));
+  const fresh = parsed.filter((p) => !students.some((s) => same(s, p)));
   async function add(e: FormEvent) {
     e.preventDefault();
     if (!fresh.length) return;
     setBusy(true);
     setError("");
     try {
-      await db.insert("ai_students", fresh.map((p) => ({ org_id: org.id, ...p })));
+      // quien ya está en la lista de la organización no se duplica: se le matricula con su mismo código
+      const known = fresh.map((p) => all.find((s) => same(s, p))).filter((s): s is Student => !!s);
+      const unknown = fresh.filter((p) => !all.some((s) => same(s, p)));
+      const created = unknown.length ? await db.insert<Student>("ai_students", unknown.map((p) => ({ org_id: org.id, ...p }))) : [];
+      if (course) await db.insert("ai_enrollments", [...known, ...created].map((s) => ({ org_id: org.id, student_id: s.id, folder_id: course.id })));
       setText("");
       await onChanged();
     } catch (err) {
@@ -194,9 +205,10 @@ function Students({ students, onBack, onChanged }: { students: Student[]; onBack
     }
   }
   async function remove(s: Student) {
-    if (!confirm(tr("¿Quitar a {name} de la lista? Sus resultados se conservan, pero su código dejará de funcionar.", { name: s.name }))) return;
+    if (!confirm(course ? tr("¿Quitar a {name} de este curso? Sus resultados se conservan y sigue en la lista de la organización.", { name: s.name }) : tr("¿Quitar a {name} de la lista? Sus resultados se conservan, pero su código dejará de funcionar.", { name: s.name }))) return;
     try {
-      await db.remove("ai_students", { id: s.id });
+      if (course) await db.remove("ai_enrollments", { student_id: s.id, folder_id: course.id });
+      else await db.remove("ai_students", { id: s.id });
       await onChanged();
     } catch (err) {
       setError((err as Error).message);
@@ -208,7 +220,7 @@ function Students({ students, onBack, onChanged }: { students: Student[]; onBack
         <button className="btn btn-sm" onClick={onBack}>
           ← {tr("Exámenes")}
         </button>
-        <h2 className="mr-auto text-lg font-semibold">{tr("Alumnos ({n})", { n: students.length })}</h2>
+        <h2 className="mr-auto text-lg font-semibold">{course ? tr("Alumnos de {curso} ({n})", { curso: course.name, n: students.length }) : tr("Alumnos ({n})", { n: students.length })}</h2>
         <button
           className="btn btn-sm"
           disabled={!students.length}
@@ -221,6 +233,7 @@ function Students({ students, onBack, onChanged }: { students: Student[]; onBack
           {copied ? tr("Copiado") : tr("Copiar lista con códigos")}
         </button>
       </div>
+      {course && <p className="text-sm text-slate-600">{tr("Estos son los alumnos matriculados en este curso: solo ellos pueden entrar en sus exámenes «solo para la lista».")}</p>}
       <Notice>{tr("Cada alumno tiene un código personal de 6 caracteres. Con él entra en los exámenes que sean solo para la lista: así sabes quién contesta y puedes limitar los intentos. El mismo código le vale para todos sus exámenes.")}</Notice>
       <ErrorBox error={error} />
       <form onSubmit={add} className="card space-y-3 p-5">
@@ -571,23 +584,30 @@ function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; student
  * @param items   preguntas del banco visibles en la carpeta abierta
  * @param inScope decide si un examen pertenece a la carpeta abierta (o a lo que cuelga de ella)
  */
-export default function Quizzes({ items, folderId, inScope, goGenerate }: { items: AiItem[]; folderId: string | null; inScope: (folderId: string | null) => boolean; goGenerate: () => void }) {
+/**
+ * @param course  curso de la carpeta abierta (null en la raíz de la organización)
+ * @param initial qué abrir al entrar: el formulario de examen nuevo o la lista de alumnos
+ */
+export default function Quizzes({ items, folderId, course, initial, inScope, goGenerate }: { items: AiItem[]; folderId: string | null; course: Course; initial?: "nuevo" | "alumnos" | null; inScope: (folderId: string | null) => boolean; goGenerate: () => void }) {
   const { db, org } = useSession();
   const [quizzes, setQuizzes] = useState<Quiz[] | null>(null);
   const [counts, setCounts] = useState<Record<string, { n: number; sum: number }>>({});
   const [students, setStudents] = useState<Student[]>([]);
-  const [roster, setRoster] = useState(false);
+  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [roster, setRoster] = useState(initial === "alumnos");
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(initial === "nuevo");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [qs, as, st] = await Promise.all([
+      const [qs, as, st, en] = await Promise.all([
         db.select<Quiz>("ai_quizzes", { org_id: org.id }, { order: "created_at", asc: false }),
         db.select<{ quiz_id: string; score: number }>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id, score", limit: 20000 }),
         db.select<Student>("ai_students", { org_id: org.id }, { order: "name", limit: 2000 }),
+        db.select<Enrollment>("ai_enrollments", { org_id: org.id }, { columns: "student_id, folder_id", limit: 20000 }),
       ]);
+      setEnrollments(en);
       setStudents([...st].sort((a, b) => a.group_label.localeCompare(b.group_label, "es") || a.name.localeCompare(b.name, "es")));
       const c: Record<string, { n: number; sum: number }> = {};
       for (const a of as) {
@@ -607,12 +627,13 @@ export default function Quizzes({ items, folderId, inScope, goGenerate }: { item
   const shown = (quizzes ?? []).filter((q) => inScope(q.folder_id));
   const current = quizzes?.find((q) => q.id === openId);
   if (!quizzes) return error ? <ErrorBox error={error} onRetry={load} /> : <Spinner />;
-  if (current) return <QuizDetail quiz={current} students={students} onBack={() => setOpenId(null)} onChanged={load} />;
-  if (roster) return <Students students={students} onBack={() => setRoster(false)} onChanged={load} />;
+  const mine = courseStudents(students, enrollments, course?.id);
+  if (current) return <QuizDetail quiz={current} students={courseStudents(students, enrollments, current.course_id)} onBack={() => setOpenId(null)} onChanged={load} />;
+  if (roster) return <Students all={students} enrollments={enrollments} course={course} onBack={() => setRoster(false)} onChanged={load} />;
   if (creating)
     return (
       <NewQuiz
-        students={students}
+        students={mine}
         items={items}
         folderId={folderId}
         onCancel={() => setCreating(false)}
@@ -639,7 +660,7 @@ export default function Quizzes({ items, folderId, inScope, goGenerate }: { item
       <div className="flex items-center justify-between gap-3">
         <h2 className="mr-auto text-base font-semibold">{tr("Exámenes en línea ({n})", { n: shown.length })}</h2>
         <button className="btn" onClick={() => setRoster(true)}>
-          {tr("Alumnos ({n})", { n: students.length })}
+          {tr("Alumnos ({n})", { n: mine.length })}
         </button>
         <button className="btn-primary" onClick={() => (items.some(isQuizItem) ? setCreating(true) : goGenerate())}>
           {items.some(isQuizItem) ? tr("Nuevo examen") : tr("Generar preguntas primero")}

@@ -37,6 +37,8 @@ export interface Quiz {
   id: string;
   org_id: string;
   folder_id: string | null;
+  /** Curso al que pertenece (lo calcula la base de datos al crearlo). */
+  course_id?: string | null;
   title: string;
   code: string;
   open: boolean;
@@ -278,4 +280,16 @@ export function parseRoster(text: string): { name: string; group_label: string }
     out.push({ name: name.slice(0, 80), group_label: group.slice(0, 80) });
   }
   return out;
+}
+
+/** Matrícula de un alumno en un curso. */
+export interface Enrollment {
+  student_id: string;
+  folder_id: string;
+}
+/** Alumnos que cuentan en un curso: sus matriculados. Sin curso, toda la lista de la organización. */
+export function courseStudents(students: Student[], enrollments: Enrollment[], courseId: string | null | undefined): Student[] {
+  if (!courseId) return students;
+  const ids = new Set(enrollments.filter((e) => e.folder_id === courseId).map((e) => e.student_id));
+  return students.filter((s) => ids.has(s.id));
 }

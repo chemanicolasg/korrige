@@ -44,9 +44,16 @@ import {
   level,
 } from "../../lib/ai";
 import { useSession } from "../AuthContext";
+import Panel, { PanelTarget } from "./Panel";
 import Quizzes from "./Quizzes";
 
-type Tab = "materiales" | "generar" | "examenes" | "corregir" | "resultados";
+type Tab =
+  | "panel"
+  | "materiales"
+  | "generar"
+  | "examenes"
+  | "corregir"
+  | "resultados";
 type What = "teorica" | "practica" | "supuesto" | "caso";
 const LETTERS = "ABCDE";
 const TONE: Record<
@@ -1803,14 +1810,24 @@ export default function AiPage() {
   const [params, setParams] = useSearchParams();
   const tab =
     (
-      ["materiales", "generar", "examenes", "corregir", "resultados"] as Tab[]
-    ).find(
-      (t) => t === params.get("tab"),
-    ) ?? "materiales";
+      [
+        "panel",
+        "materiales",
+        "generar",
+        "examenes",
+        "corregir",
+        "resultados",
+      ] as Tab[]
+    ).find((t) => t === params.get("tab")) ?? "panel";
   const wanted = params.get("carpeta");
+  /** Dentro de «Exámenes en línea»: abrir directamente el examen nuevo o la lista de alumnos. */
+  const view = params.get("ver");
   const go = useCallback(
-    (t: Tab, carpeta: string | null) =>
-      setParams(carpeta ? { tab: t, carpeta } : { tab: t }, { replace: true }),
+    (t: Tab, carpeta: string | null, ver?: string) =>
+      setParams(
+        { tab: t, ...(carpeta ? { carpeta } : {}), ...(ver ? { ver } : {}) },
+        { replace: true },
+      ),
     [setParams],
   );
   const setTab = (t: Tab) => go(t, wanted);
@@ -1911,6 +1928,7 @@ export default function AiPage() {
     }
   };
   const tabs: [Tab, string][] = [
+    ["panel", tr("Panel")],
     ["materiales", tr("1. Materiales")],
     ["generar", tr("2. Generar")],
     ["examenes", tr("3. Exámenes en línea")],
@@ -1969,14 +1987,36 @@ export default function AiPage() {
         ))}
       </div>
       <div className="mt-4 space-y-4">
-        <Notice>
-          {tr(
-            "Lo que genera la IA es un borrador: revísalo antes de dárselo a los alumnos. Las citas marcadas en verde se han localizado literalmente en vuestro temario.",
-          )}
-        </Notice>
+        {(tab === "generar" || tab === "corregir") && (
+          <Notice>
+            {tr(
+              "Lo que genera la IA es un borrador: revísalo antes de dárselo a los alumnos. Las citas marcadas en verde se han localizado literalmente en vuestro temario.",
+            )}
+          </Notice>
+        )}
         <ErrorBox error={error} onRetry={reload} />
         {!ctx ? (
           !error && <Spinner />
+        ) : tab === "panel" ? (
+          <Panel
+            key={ctx.folderId}
+            folders={ctx.folders}
+            chain={ctx.chain}
+            folderId={ctx.folderId}
+            materials={ctx.materials}
+            items={ctx.items}
+            gradings={ctx.gradings}
+            admin={ctx.admin}
+            open={ctx.open}
+            reload={ctx.reload}
+            go={(to: PanelTarget) =>
+              to === "examen-nuevo"
+                ? go("examenes", ctx.folderId, "nuevo")
+                : to === "alumnos"
+                  ? go("examenes", ctx.folderId, "alumnos")
+                  : go(to, ctx.folderId)
+            }
+          />
         ) : tab === "materiales" ? (
           <Materials key={ctx.folderId} ctx={ctx} />
         ) : tab === "generar" ? (
@@ -1987,9 +2027,11 @@ export default function AiPage() {
           />
         ) : tab === "examenes" ? (
           <Quizzes
-            key={ctx.folderId}
+            key={`${ctx.folderId}-${view}`}
             items={ctx.items}
             folderId={ctx.folderId}
+            course={ctx.chain[0] ? { id: ctx.chain[0].id, name: ctx.chain[0].name } : null}
+            initial={view === "nuevo" || view === "alumnos" ? view : null}
             inScope={ctx.inScope}
             goGenerate={() => setTab("generar")}
           />

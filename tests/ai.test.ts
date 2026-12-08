@@ -616,3 +616,20 @@ describe("exámenes en línea: identidad y casos de desarrollo", () => {
     expect(s.topics).toEqual([{ topic: "Plazos", questions: 1, pct: 100 }]);
   });
 });
+
+describe("alumnos por curso", () => {
+  it("un curso solo cuenta a sus matriculados; sin curso, a toda la organización", async () => {
+    const { courseStudents } = await import("../src/lib/quiz");
+    const st = (id: string) => ({ id, org_id: ORG, name: id, group_label: "", pin: "", created_at: "" });
+    const all = [st("a"), st("b"), st("c")];
+    const en = [
+      { student_id: "a", folder_id: "mossos" },
+      { student_id: "b", folder_id: "mossos" },
+      { student_id: "b", folder_id: "auxiliar" },
+    ];
+    expect(courseStudents(all, en, "mossos").map((s) => s.id)).toEqual(["a", "b"]);
+    expect(courseStudents(all, en, "auxiliar").map((s) => s.id)).toEqual(["b"]);
+    expect(courseStudents(all, en, null)).toHaveLength(3);
+    expect(courseStudents(all, en, "otro")).toEqual([]);
+  });
+});
