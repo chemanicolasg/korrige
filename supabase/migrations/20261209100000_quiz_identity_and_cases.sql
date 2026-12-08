@@ -249,7 +249,7 @@ begin
     v_ans := p_answers -> i;
     if coalesce(q.questions -> i ->> 'tipo', 'test') = 'desarrollo' then
       v_cases := v_cases + 1;
-      v_text := case when jsonb_typeof(v_ans) = 'string' then left(btrim(replace(v_ans #>> '{}', chr(0), '')), 20000) else '' end;
+      v_text := case when jsonb_typeof(v_ans) = 'string' then left(btrim(v_ans #>> '{}'), 20000) else '' end;
       v_clean := v_clean || to_jsonb(v_text);
       if char_length(v_text) < 20 then
         -- sin respuesta (o casi): cero, sin gastar una corrección
