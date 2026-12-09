@@ -19,7 +19,8 @@ const DOCS: Record<string, { title: string; body: ReactNode }> = {
         </p>
         <h2>2. Objeto</h2>
         <p>
-          {APP_NAME} es una plataforma para la corrección de exámenes tipo test mediante hojas de respuestas escaneadas, dirigida a universidades, facultades y academias.
+          {APP_NAME} es una plataforma para la corrección de exámenes tipo test mediante hojas de respuestas escaneadas y para la preparación de cursos y exámenes en
+          línea (banco de preguntas, generación y corrección asistidas por inteligencia artificial y portal del alumno), dirigida a universidades, facultades y academias.
         </p>
         <h2>3. Condiciones de uso</h2>
         <p>
@@ -50,32 +51,65 @@ const DOCS: Record<string, { title: string; body: ReactNode }> = {
           <b>Formulario de contacto y cuentas de profesores:</b> el responsable del tratamiento es {HOLDER_REF} ({CONTACT_EMAIL}).
         </p>
         <p>
-          <b>Datos de alumnos (identificadores, hojas escaneadas, respuestas y notas):</b> el responsable es la universidad, facultad o academia que usa {APP_NAME};{' '}
-          {HOLDER_REF} actúa como <b>encargado del tratamiento</b> conforme al contrato de encargo (art. 28 RGPD) firmado con cada organización.
+          <b>Datos de alumnos (identificadores, hojas escaneadas, respuestas y notas, también en los exámenes en línea y en el portal del alumno):</b> el responsable es
+          la universidad, facultad o academia que usa {APP_NAME}; {HOLDER_REF} actúa como <b>encargado del tratamiento</b> conforme al contrato de encargo (art. 28 RGPD)
+          firmado con cada organización.
+        </p>
+        <p>
+          <b>Contactos recogidos en un test gratuito de una academia (correo y teléfono):</b> el responsable es la academia que publica el test y que figura en él; es
+          ella quien pide el consentimiento y quien usa esos datos. {HOLDER_REF} solo los almacena por su cuenta, como encargado del tratamiento.
         </p>
         <h2>2. Qué datos se tratan y para qué</h2>
         <ul>
           <li>Contacto comercial: nombre, email, institución, cargo, teléfono y mensaje, para responder a la solicitud (base: consentimiento / medidas precontractuales).</li>
           <li>Profesores: nombre, email y actividad en la plataforma, para prestar el servicio (base: ejecución del contrato).</li>
           <li>Alumnos: identificador, nombre y email si la organización importa la lista de clase, imagen de la hoja de respuestas, respuestas y calificaciones, para la corrección de exámenes por cuenta de la organización.</li>
+          <li>
+            Alumnos de cursos en línea: nombre, grupo y un código personal de acceso que les da su centro; sus respuestas, notas e historial de práctica; y, en los casos
+            prácticos, el texto que escriben. Sirven para que el centro les examine, les corrija y siga su progreso. Los alumnos no crean cuenta ni dan su correo.
+          </li>
+          <li>
+            Personas que hacen un test gratuito de una academia: nombre, correo electrónico, teléfono (si lo indican), la fecha en que aceptaron ser contactadas, sus
+            respuestas y su nota. La base es el consentimiento que dan a la academia antes de empezar; pueden retirarlo escribiendo a esa academia.
+          </li>
+          <li>
+            Contenido que sube el profesorado al asistente de IA: temarios, normativa, preguntas y casos propios, para generar y corregir a partir de ellos.
+          </li>
         </ul>
-        <h2>3. Dónde se procesan</h2>
+        <h2>3. Uso de inteligencia artificial</h2>
+        <p>
+          En las organizaciones que tienen activado el asistente, {APP_NAME} envía a un proveedor de modelos de inteligencia artificial (Anthropic) el texto estrictamente
+          necesario para cada operación: el temario y los ejemplos al generar preguntas; las preguntas al clasificarlas o explicarlas; y, al corregir un caso práctico, el
+          enunciado, los criterios y la respuesta del alumno. No se envían el nombre del alumno, su código ni su grupo; se pide al profesorado que no los incluya en los
+          textos. Según las condiciones del proveedor para este servicio, esos textos no se utilizan para entrenar sus modelos.
+        </p>
+        <p>
+          Lo que genera la IA (preguntas, explicaciones, notas y valoraciones de casos prácticos) es una propuesta: el profesorado puede revisarla, corregirla o
+          eliminarla, y la calificación final es suya. Un alumno que no esté de acuerdo con una corrección automática puede pedir a su centro que la revise una persona.
+        </p>
+        <h2>4. Dónde se procesan</h2>
         <p>
           Los PDF escaneados se leen en el navegador del profesor y no se envían a ningún servidor. Se almacenan en servidores situados en la Unión Europea los
           resultados de la lectura y una imagen comprimida de cada hoja para revisión y reclamaciones. Proveedores (subencargados): Supabase (base de datos y
-          almacenamiento, región UE), Netlify (alojamiento web) y Resend (envío de correo).
+          almacenamiento, región UE), Netlify (alojamiento web), Resend (envío de correo), Stripe (cobro de suscripciones; no recibe datos de alumnos) y Anthropic
+          (modelos de inteligencia artificial, solo con el asistente activado). Alguno de estos proveedores puede tratar datos fuera del Espacio Económico Europeo; en ese
+          caso la transferencia se ampara en una decisión de adecuación o en cláusulas contractuales tipo de la Comisión Europea (arts. 45 y 46 RGPD).
         </p>
-        <h2>4. Conservación</h2>
+        <h2>5. Conservación</h2>
         <p>
           Cada organización configura el plazo de conservación de las imágenes de las hojas tras cerrar un examen y puede borrar por completo cualquier examen. Los datos
           de contacto comercial se conservan mientras dure la relación y, como máximo, 24 meses desde el último contacto.
         </p>
-        <h2>5. Derechos</h2>
         <p>
-          Puedes ejercer los derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a {CONTACT_EMAIL}. Los alumnos deben dirigirse a
-          su centro, que es el responsable. También puedes reclamar ante la Agencia Española de Protección de Datos (aepd.es).
+          Los alumnos de cursos en línea, sus exámenes, sus prácticas y los contactos de los tests gratuitos se conservan hasta que la organización los elimina: al borrar
+          un examen se borran sus respuestas y los contactos recogidos en él, y al eliminar la organización se borra todo lo suyo.
         </p>
-        <h2>6. Seguridad</h2>
+        <h2>6. Derechos</h2>
+        <p>
+          Puedes ejercer los derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a {CONTACT_EMAIL}. Los alumnos, y quienes hayan dejado su contacto en un test
+          gratuito, deben dirigirse a su centro o academia, que es el responsable. También puedes reclamar ante la Agencia Española de Protección de Datos (aepd.es).
+        </p>
+        <h2>7. Seguridad</h2>
         <p>Control de acceso por organización a nivel de base de datos, comunicaciones cifradas y registro de actividad de todas las correcciones.</p>
       </>
     ),
@@ -98,6 +132,10 @@ const DOCS: Record<string, { title: string; body: ReactNode }> = {
           </li>
           <li>
             <b>Modo demo</b> (almacenamiento local e IndexedDB): los datos de la demo se guardan solo en tu navegador.
+          </li>
+          <li>
+            <b>Exámenes en línea y portal del alumno</b> (almacenamiento local): el idioma elegido y las respuestas del examen en curso, para no perderlas si se cierra
+            la página; se quedan en el dispositivo del alumno hasta que envía el examen.
           </li>
           <li>
             <b>Anti-abuso del formulario</b> (almacenamiento local): fecha de los últimos envíos del formulario de contacto.
