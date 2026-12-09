@@ -603,6 +603,20 @@ describe("exámenes en línea: identidad y casos de desarrollo", () => {
       { name: "Solo Nombre", group_label: "" },
     ]);
   });
+  it("lee el correo del alumno si viene en la línea, en cualquier posición", async () => {
+    const { parseRoster, splitPreview } = await import("../src/lib/quiz");
+    expect(parseRoster("Laia Ferrer; Tarda; Laia@Correo.cat\nMarc Vidal\tmarc@x.org\tMatí\nPons, Núria, nuria.pons@uni.edu\nJoan Roca <joan@roca.cat>\nSense Correu; Tarda")).toEqual([
+      { name: "Laia Ferrer", group_label: "Tarda", email: "laia@correo.cat" },
+      { name: "Marc Vidal", group_label: "Matí", email: "marc@x.org" },
+      { name: "Pons", group_label: "Núria", email: "nuria.pons@uni.edu" },
+      { name: "Joan Roca", group_label: "", email: "joan@roca.cat" },
+      { name: "Sense Correu", group_label: "Tarda" },
+    ]);
+    const st = (id: string, preview = false) => ({ id, org_id: "o", name: id, group_label: "", pin: "", created_at: "", preview });
+    const { real, previewIds } = splitPreview([st("a"), st("v", true)]);
+    expect([real.map((s) => s.id), [...previewIds]]).toEqual([["a"], ["v"]]);
+  });
+
   it("la nota final pondera el test y los casos", async () => {
     const { quizFinalScore } = await import("../supabase/functions/_shared/ai");
     expect(quizFinalScore(8, [], 0.5)).toBe(8);

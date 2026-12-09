@@ -6,7 +6,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { ErrorBox } from "../../components/ui";
 import { tr } from "../../i18n/app";
 import { AiFolder, AiGrading, AiItem, AiMaterial, folderSubtree, levelName, scopeMaterials } from "../../lib/ai";
-import { Enrollment, courseStudents, itemQuestionCount, Student } from "../../lib/quiz";
+import { Enrollment, courseStudents, itemQuestionCount, splitPreview, Student } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
 import NewCourse from "./NewCourse";
 import OfficialExams from "./OfficialExams";
@@ -28,7 +28,7 @@ interface Props {
 }
 interface Extra {
   quizzes: { id: string; folder_id: string | null }[];
-  attempts: { quiz_id: string }[];
+  attempts: { quiz_id: string; student_id?: string | null }[];
   students: Student[];
   enrollments: Enrollment[];
 }
@@ -88,11 +88,14 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
     let alive = true;
     Promise.all([
       db.select<Extra["quizzes"][number]>("ai_quizzes", { org_id: org.id }, { columns: "id, folder_id", limit: 2000 }),
-      db.select<Extra["attempts"][number]>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id", limit: 20000 }),
+      db.select<Extra["attempts"][number]>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id, student_id", limit: 20000 }),
       db.select<Student>("ai_students", { org_id: org.id }, { limit: 2000 }),
       db.select<Enrollment>("ai_enrollments", { org_id: org.id }, { columns: "student_id, folder_id", limit: 20000 }),
     ])
-      .then(([quizzes, attempts, students, enrollments]) => alive && setExtra({ quizzes, attempts, students, enrollments }))
+      .then(([quizzes, attempts, all, enrollments]) => {
+        const { real, previewIds } = splitPreview(all);
+        if (alive) setExtra({ quizzes, attempts: attempts.filter((a) => !a.student_id || !previewIds.has(a.student_id)), students: real, enrollments });
+      })
       .catch((e) => alive && setError((e as Error).message));
     return () => {
       alive = false;

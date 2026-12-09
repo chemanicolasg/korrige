@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
 import { AiFolder, AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage, folderSubtree, foldersInOrder } from "../../lib/ai";
-import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isQuizItem, itemQuestionCount, parseRoster, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
+import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isEmail, isQuizItem, itemQuestionCount, parseRoster, splitPreview, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
 import { pickRandom } from "../../lib/official";
 import { useSession } from "../AuthContext";
 import { FillBank, MockForm, PortalBox, StudentProfile, topicOfItem } from "./StudentTools";
@@ -259,6 +259,11 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [profile, setProfile] = useState<Student | null>(null);
+  const [notice, setNotice] = useState("");
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => {
+    db.rpc<number>("student_invites_left", { p_org: org.id }).then(setLeft).catch(() => setLeft(null));
+  }, [db, org.id, all]);
   const students = useMemo(() => courseStudents(all, enrollments, course?.id), [all, enrollments, course]);
   const same = (s: Student, p: { name: string; group_label: string }) => s.name.toLowerCase() === p.name.toLowerCase() && s.group_label.toLowerCase() === p.group_label.toLowerCase();
   const parsed = useMemo(() => parseRoster(text), [text]);
@@ -272,7 +277,12 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
       // quien ya está en la lista de la organización no se duplica: se le matricula con su mismo código
       const known = fresh.map((p) => all.find((s) => same(s, p))).filter((s): s is Student => !!s);
       const unknown = fresh.filter((p) => !all.some((s) => same(s, p)));
-      const created = unknown.length ? await db.insert<Student>("ai_students", unknown.map((p) => ({ org_id: org.id, ...p }))) : [];
+      const created = unknown.length ? await db.insert<Student>("ai_students", unknown.map((p) => ({ org_id: org.id, name: p.name, group_label: p.group_label, email: p.email ?? null }))) : [];
+      // a quien ya estaba y no tenía correo, se le pone el que venga en la lista
+      for (const p of fresh) {
+        const s = all.find((x) => same(x, p));
+        if (s && p.email && !s.email) await db.update("ai_students", { id: s.id }, { email: p.email });
+      }
       if (course) await db.insert("ai_enrollments", [...known, ...created].map((s) => ({ org_id: org.id, student_id: s.id, folder_id: course.id })));
       setText("");
       await onChanged();
@@ -282,6 +292,57 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
       setBusy(false);
     }
   }
+  async function saveEmail(s: Student, value: string) {
+    const email = value.trim().toLowerCase();
+    if (email === (s.email ?? "")) return;
+    if (email && !isEmail(email)) return setError(tr("«{email}» no parece un correo válido.", { email }));
+    setError("");
+    try {
+      await db.update("ai_students", { id: s.id }, { email: email || null });
+      await onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  /** Envía por correo el acceso (enlace personal y código) a los alumnos indicados. */
+  async function invite(list: Student[]) {
+    if (!course || !list.length) return;
+    if (!confirm(tr("Se enviará un correo con su enlace y su código personal a {n} alumnos, en nombre de {org}. ¿Continuar?", { n: list.length, org: org.name }))) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const r = await db.invoke<{ sent: number; failed: number; waiting: number; over_quota: number; left: number }>("student-invite", { course_id: course.id, student_ids: list.map((s) => s.id) });
+      setNotice(
+        [
+          tr("Correos enviados: {n}.", { n: r.sent }),
+          r.waiting ? tr("{n} ya lo habían recibido hace menos de 10 minutos.", { n: r.waiting }) : "",
+          r.over_quota ? tr("{n} se han quedado sin enviar por el límite de 50 correos al día: vuelve a enviarlos mañana.", { n: r.over_quota }) : "",
+          r.failed ? tr("{n} han fallado: revisa esas direcciones.", { n: r.failed }) : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+      await onChanged();
+    } catch (err) {
+      const code = (err as Error).message;
+      setError(
+        code === "rate_org"
+          ? tr("Habéis llegado al límite de 50 correos de acceso al día. Mañana podréis enviar más.")
+          : code === "portal_closed"
+            ? tr("Abre primero el portal del alumno: el correo lleva el enlace a su portal.")
+            : code === "no_emails"
+              ? tr("Ninguno de esos alumnos tiene correo.")
+              : code === "email_not_configured" || code === "email_failed"
+                ? tr("No se ha podido enviar el correo. Vuelve a probar en unos minutos.")
+                : code,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const withEmail = students.filter((s) => s.email);
+  const pendingInvite = withEmail.filter((s) => !s.invited_at);
   async function remove(s: Student) {
     if (!confirm(course ? tr("¿Quitar a {name} de este curso? Sus resultados se conservan y sigue en la lista de la organización.", { name: s.name }) : tr("¿Quitar a {name} de la lista? Sus resultados se conservan, pero su código dejará de funcionar.", { name: s.name }))) return;
     try {
@@ -317,19 +378,33 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
       <Notice>{tr("Cada alumno tiene un código personal de 6 caracteres. Con él entra en los exámenes que sean solo para la lista: así sabes quién contesta y puedes limitar los intentos. El mismo código le vale para todos sus exámenes.")}</Notice>
       <ErrorBox error={error} />
       <form onSubmit={add} className="card space-y-3 p-5">
-        <Field label={tr("Añadir alumnos")} hint={tr("Uno por línea: «Nombre» o «Nombre; Grupo». Puedes pegar dos columnas de Excel.")}>
-          <textarea className="input min-h-[7rem] font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} placeholder={"Laia Ferrer; Tarda\nMarc Vidal; Tarda"} />
+        <Field label={tr("Añadir alumnos")} hint={tr("Uno por línea: «Nombre», «Nombre; Grupo» o «Nombre; Grupo; correo». El correo es opcional: sirve para enviarles su acceso. Puedes pegar columnas de Excel.")}>
+          <textarea className="input min-h-[7rem] font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} placeholder={"Laia Ferrer; Tarda; laia@correo.cat\nMarc Vidal; Tarda"} />
         </Field>
         <button className="btn-primary" disabled={busy || !fresh.length}>
           {tr("Añadir {n} alumnos", { n: fresh.length })}
         </button>
       </form>
+      {notice && <Notice>{notice}</Notice>}
       {students.length > 0 && (
         <section className="card overflow-x-auto p-5">
+          {course && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm" data-testid="student-invites">
+              <span className="mr-auto text-slate-600">
+                {courseFolder?.practice
+                  ? tr("Envía a cada alumno un correo con el enlace a su portal y su código personal. Dirá que le invita {org}.", { org: org.name })
+                  : tr("Para enviar los accesos por correo, abre primero el portal del alumno.")}
+                {left !== null && <span className="ml-1 text-xs text-slate-500">{tr("Hoy podéis enviar {n} correos más (máximo 50 al día).", { n: left })}</span>}
+              </span>
+              <button className="btn-primary btn-sm" disabled={busy || !courseFolder?.practice || !pendingInvite.length || left === 0} onClick={() => void invite(pendingInvite)} data-testid="invite-pending">
+                {tr("Enviar acceso por correo ({n})", { n: pendingInvite.length })}
+              </button>
+            </div>
+          )}
           <table className="w-full">
             <thead className="border-b border-slate-200">
               <tr>
-                {[tr("Alumno"), tr("Grupo"), tr("Código personal"), ""].map((h, i) => (
+                {[tr("Alumno"), tr("Grupo"), tr("Correo"), tr("Código personal"), ""].map((h, i) => (
                   <th key={i} className="th">
                     {h}
                   </th>
@@ -345,6 +420,19 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
                     </button>
                   </td>
                   <td className="td text-slate-600">{s.group_label || "—"}</td>
+                  <td className="td">
+                    <input type="email" className="input w-56 max-w-full py-1 text-xs" defaultValue={s.email ?? ""} key={s.email ?? ""} placeholder={tr("sin correo")} aria-label={tr("Correo de {name}", { name: s.name })} onBlur={(e) => void saveEmail(s, e.target.value)} />
+                    {s.email && course && (
+                      <span className="mt-0.5 block text-xs text-slate-500">
+                        {s.invited_at ? tr("Enviado el {fecha}", { fecha: fmtDateTime(s.invited_at) }) : tr("Sin enviar")}
+                        {s.invited_at && courseFolder?.practice && (
+                          <button className="ml-2 text-brand-800 hover:underline" disabled={busy} onClick={() => void invite([s])}>
+                            {tr("Reenviar")}
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </td>
                   <td className="td font-mono tracking-widest">{s.pin}</td>
                   <td className="td text-right">
                     <button className="text-xs text-red-700 hover:underline" onClick={() => void remove(s)}>
@@ -384,14 +472,14 @@ function ShareBox({ quiz }: { quiz: Quiz }) {
   );
 }
 
-function QuizDetail({ quiz, students, onBack, onChanged }: { quiz: Quiz; students: Student[]; onBack: () => void; onChanged: () => Promise<void> }) {
+function QuizDetail({ quiz, students, hidden, onBack, onChanged }: { quiz: Quiz; students: Student[]; hidden: Set<string>; onBack: () => void; onChanged: () => Promise<void> }) {
   const { db } = useSession();
   const [attempts, setAttempts] = useState<QuizAttempt[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<QuizAttempt | null>(null);
   const load = useCallback(async () => {
     try {
-      setAttempts(await db.select<QuizAttempt>("ai_quiz_attempts", { quiz_id: quiz.id }, { order: "submitted_at", asc: false, limit: 1000 }));
+      setAttempts((await db.select<QuizAttempt>("ai_quiz_attempts", { quiz_id: quiz.id }, { order: "submitted_at", asc: false, limit: 1000 })).filter((a) => !a.student_id || !hidden.has(a.student_id)));
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -692,19 +780,24 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   const [mock, setMock] = useState(initial === "simulacro");
   const courseFolder = course ? (folders.find((f) => f.id === course.id) ?? null) : null;
   const [openId, setOpenId] = useState<string | null>(null);
+  /** Alumno de vista previa: sus intentos no cuentan. */
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     try {
       const [qs, as, st, en] = await Promise.all([
         db.select<Quiz>("ai_quizzes", { org_id: org.id }, { order: "created_at", asc: false }),
-        db.select<{ quiz_id: string; score: number }>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id, score", limit: 20000 }),
+        db.select<{ quiz_id: string; score: number; student_id: string | null }>("ai_quiz_attempts", { org_id: org.id }, { columns: "quiz_id, score, student_id", limit: 20000 }),
         db.select<Student>("ai_students", { org_id: org.id }, { order: "name", limit: 2000 }),
         db.select<Enrollment>("ai_enrollments", { org_id: org.id }, { columns: "student_id, folder_id", limit: 20000 }),
       ]);
       setEnrollments(en);
-      setStudents([...st].sort((a, b) => a.group_label.localeCompare(b.group_label, "es") || a.name.localeCompare(b.name, "es")));
+      const { real, previewIds } = splitPreview(st);
+      setHidden(previewIds);
+      setStudents([...real].sort((a, b) => a.group_label.localeCompare(b.group_label, "es") || a.name.localeCompare(b.name, "es")));
       const c: Record<string, { n: number; sum: number }> = {};
       for (const a of as) {
+        if (a.student_id && previewIds.has(a.student_id)) continue;
         c[a.quiz_id] ??= { n: 0, sum: 0 };
         c[a.quiz_id].n++;
         c[a.quiz_id].sum += Number(a.score);
@@ -722,7 +815,7 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   const current = quizzes?.find((q) => q.id === openId);
   if (!quizzes) return error ? <ErrorBox error={error} onRetry={load} /> : <Spinner />;
   const mine = courseStudents(students, enrollments, course?.id);
-  if (current) return <QuizDetail quiz={current} students={courseStudents(students, enrollments, current.course_id)} onBack={() => setOpenId(null)} onChanged={load} />;
+  if (current) return <QuizDetail quiz={current} hidden={hidden} students={courseStudents(students, enrollments, current.course_id)} onBack={() => setOpenId(null)} onChanged={load} />;
   if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} folders={folders} items={items} quizzes={quizzes} backLabel={initial === "alumnos" ? tr("Panel del curso") : tr("Exámenes en línea")} onBack={() => (initial === "alumnos" ? setParams({ tab: "panel", ...(folderId ? { carpeta: folderId } : {}) }, { replace: true }) : setRoster(false))} onChanged={load} onFolderChanged={onFolderChanged} />;
   if (mock)
     return (

@@ -50,3 +50,7 @@ verify_jwt = true
 # dentro se comprueba el token del intento o que quien llama pertenece a la organización.
 [functions.quiz-grade]
 verify_jwt = false
+
+# Correo de acceso a los alumnos de un curso (enlace personal y código). Exige sesión de profesor.
+[functions.student-invite]
+verify_jwt = true

@@ -158,6 +158,22 @@ export function PortalBox({ course, students, folders, items, onChanged }: { cou
       setError((e as Error).message);
     }
   };
+  /** Abre el portal con el alumno de vista previa (no sale en listas ni cuenta en resultados). */
+  const preview = async () => {
+    setError("");
+    // la pestaña se abre ya, dentro del clic, para que el navegador no la bloquee
+    const tab = window.open("", "_blank");
+    try {
+      const r = await db.rpc<{ status: string; code?: string; pin?: string }>("practice_preview", { p_course: course.id });
+      if (r.status !== "ok" || !r.code || !r.pin) throw new Error(tr("No se ha podido abrir la vista previa. Comprueba que el portal está abierto."));
+      const url = `${practiceUrl(r.code, r.pin)}?vista=1`;
+      if (tab) tab.location.href = url;
+      else location.href = url;
+    } catch (e) {
+      tab?.close();
+      setError((e as Error).message);
+    }
+  };
   const copy = async (what: string, text: string) => {
     await navigator.clipboard.writeText(text);
     setCopied(what);
@@ -217,6 +233,9 @@ export function PortalBox({ course, students, folders, items, onChanged }: { cou
           </a>
           <button className="btn btn-sm" onClick={() => void copy("link", url)}>
             {copied === "link" ? tr("Copiado") : tr("Copiar enlace")}
+          </button>
+          <button className="btn btn-sm" onClick={() => void preview()} data-testid="portal-preview" title={tr("Abre el portal tal como lo ve un alumno. Lo que hagas ahí no cuenta en los resultados.")}>
+            {tr("Ver como alumno")}
           </button>
           <button className="btn btn-sm" disabled={!students.length} onClick={() => void copy("all", students.map((s) => `${s.name}\t${practiceUrl(course.practice_code as string, s.pin)}`).join("\n"))}>
             {copied === "all" ? tr("Copiado") : tr("Copiar enlaces personales")}

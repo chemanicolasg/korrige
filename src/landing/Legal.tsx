@@ -66,7 +66,7 @@ const DOCS: Record<string, { title: string; body: ReactNode }> = {
           <li>Alumnos: identificador, nombre y email si la organización importa la lista de clase, imagen de la hoja de respuestas, respuestas y calificaciones, para la corrección de exámenes por cuenta de la organización.</li>
           <li>
             Alumnos de cursos en línea: nombre, grupo y un código personal de acceso que les da su centro; sus respuestas, notas e historial de práctica; y, en los casos
-            prácticos, el texto que escriben. Sirven para que el centro les examine, les corrija y siga su progreso. Los alumnos no crean cuenta ni dan su correo.
+            prácticos, el texto que escriben. Sirven para que el centro les examine, les corrija y siga su progreso. Los alumnos no crean cuenta. Su correo solo se guarda si el centro lo carga para enviarles el enlace de acceso y su código.
           </li>
           <li>
             Personas que hacen un test gratuito de una academia: nombre, correo electrónico, teléfono (si lo indican), la fecha en que aceptaron ser contactadas, sus

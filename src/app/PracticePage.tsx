@@ -37,6 +37,7 @@ const STR = {
     practice: 'Practicar',
     practiceHelp: 'Un test al azar con preguntas de los temas que elijas. No cuenta para nota: es para entrenar.',
     noQuestions: 'Todavía no hay preguntas para practicar en este curso.',
+    previewNote: 'Vista previa del profesor: así ven el portal tus alumnos. Lo que hagas aquí no cuenta en los resultados.',
     failedTitle: 'Repasar mis fallos',
     failedHelp: (n: number) => (n === 1 ? 'Tienes 1 pregunta pendiente: la fallaste o la dejaste en blanco la última vez que te salió.' : `Tienes ${n} preguntas pendientes: las fallaste o las dejaste en blanco la última vez que te salieron.`),
     failedNone: 'No tienes fallos pendientes. Cuando falles una pregunta, aparecerá aquí para repasarla.',
@@ -90,6 +91,7 @@ const STR = {
     practice: 'Practica',
     practiceHelp: 'Un test a l’atzar amb preguntes dels temes que triïs. No compta per a nota: és per entrenar.',
     noQuestions: 'Encara no hi ha preguntes per practicar en aquest curs.',
+    previewNote: 'Vista prèvia del professor: així veuen el portal els teus alumnes. El que facis aquí no compta als resultats.',
     failedTitle: 'Repassa els meus errors',
     failedHelp: (n: number) => (n === 1 ? 'Tens 1 pregunta pendent: la vas fallar o la vas deixar en blanc l’última vegada que et va sortir.' : `Tens ${n} preguntes pendents: les vas fallar o les vas deixar en blanc l’última vegada que et van sortir.`),
     failedNone: 'No tens errors pendents. Quan fallis una pregunta, apareixerà aquí per repassar-la.',
@@ -143,6 +145,7 @@ const STR = {
     practice: 'Practise',
     practiceHelp: 'A random test with questions from the topics you choose. It does not count: it is for training.',
     noQuestions: 'There are no questions to practise in this course yet.',
+    previewNote: 'Teacher preview: this is how your students see the portal. What you do here does not count in the results.',
     failedTitle: 'Review my mistakes',
     failedHelp: (n: number) => (n === 1 ? 'You have 1 pending question: you got it wrong or left it blank the last time it came up.' : `You have ${n} pending questions: you got them wrong or left them blank the last time they came up.`),
     failedNone: 'You have no pending mistakes. When you miss a question, it will appear here for review.',
@@ -321,6 +324,11 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
   const weak = [...home.by_topic].filter((x) => x.n >= 3).sort((a, b) => a.ok / a.n - b.ok / b.n);
   return (
     <div className="space-y-6" data-testid="practice-home">
+      {new URLSearchParams(location.search).get('vista') === '1' && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="practice-preview-note">
+          {t.previewNote}
+        </p>
+      )}
       <section>
         <h2 className="text-lg font-semibold">{t.exams}</h2>
         {!home.quizzes.length ? (

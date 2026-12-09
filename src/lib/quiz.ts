@@ -32,8 +32,19 @@ export interface Student {
   name: string;
   group_label: string;
   pin: string;
+  /** Correo del alumno, si el centro lo ha cargado para enviarle su acceso. */
+  email?: string | null;
+  /** Cuándo se le envió por correo su acceso por última vez. */
+  invited_at?: string | null;
+  /** Alumno de «ver como alumno»: no sale en listas ni cuenta en resultados. */
+  preview?: boolean;
   created_at: string;
 }
+/** Separa los alumnos de verdad del de vista previa. */
+export function splitPreview(students: Student[]): { real: Student[]; previewIds: Set<string> } {
+  return { real: students.filter((s) => !s.preview), previewIds: new Set(students.filter((s) => s.preview).map((s) => s.id)) };
+}
+export const isEmail = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) && s.length <= 200;
 export interface Quiz {
   id: string;
   org_id: string;
@@ -286,16 +297,22 @@ export async function gradeAttempt(attemptId: string, token: string): Promise<{ 
   return body?.ok && body.result ? { ok: true, result: body.result } : { ok: false, error: body?.error ?? 'network' };
 }
 
-/** Lee una lista pegada: una línea por alumno, «Nombre» o «Nombre; Grupo» (también con tabulador o coma). */
-export function parseRoster(text: string): { name: string; group_label: string }[] {
+/**
+ * Lee una lista pegada: una línea por alumno, «Nombre» o «Nombre; Grupo» (también con tabulador o
+ * coma). Si en la línea hay un correo, en cualquier posición, se guarda como su correo.
+ */
+export function parseRoster(text: string): { name: string; group_label: string; email?: string }[] {
   const seen = new Set<string>();
-  const out: { name: string; group_label: string }[] = [];
-  for (const line of text.split(/\r?\n/)) {
+  const out: { name: string; group_label: string; email?: string }[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const email = raw.split(/[;\t,\s<>()]+/).find(isEmail)?.toLowerCase();
+    // el correo se quita de la línea junto con el separador que lo acompaña
+    const line = email ? raw.replace(new RegExp(`[;\\t,\\s<(]*${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[>)]*`, 'i'), '') : raw;
     const [name = '', group = ''] = line.split(/[;\t]|,(?=[^,]*$)/).map((x) => x.trim());
     const key = `${name.toLowerCase()}|${group.toLowerCase()}`;
     if (!name || seen.has(key)) continue;
     seen.add(key);
-    out.push({ name: name.slice(0, 80), group_label: group.slice(0, 80) });
+    out.push({ name: name.slice(0, 80), group_label: group.slice(0, 80), ...(email ? { email } : {}) });
   }
   return out;
 }
