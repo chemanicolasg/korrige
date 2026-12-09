@@ -5,8 +5,8 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { ErrorBox } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiFolder, AiGrading, AiItem, AiMaterial, folderSubtree, levelName, scopeMaterials } from "../../lib/ai";
-import { Enrollment, courseStudents, itemQuestionCount, splitPreview, Student } from "../../lib/quiz";
+import { AiFolder, AiGrading, AiItem, AiMaterial, folderSubtree } from "../../lib/ai";
+import { Enrollment, courseStudents, splitPreview, Student } from "../../lib/quiz";
 import { useSession } from "../AuthContext";
 import NewCourse from "./NewCourse";
 import OfficialExams from "./OfficialExams";
@@ -25,6 +25,8 @@ interface Props {
   open: (id: string | null) => void;
   go: (to: PanelTarget) => void;
   reload: () => Promise<void>;
+  /** Renombrar o eliminar el curso (lo pinta la página). */
+  manage?: ReactNode;
 }
 interface Extra {
   quizzes: { id: string; folder_id: string | null }[];
@@ -48,6 +50,30 @@ function Card({ title, text, stat, action, primary, onClick, testid }: { title: 
         <span className={`text-sm font-medium ${primary ? "text-white" : "text-brand-800"} group-hover:underline`}>{action} →</span>
       </span>
     </button>
+  );
+}
+
+/** Uno de los tres bloques del curso: número, qué es, cuánto hay y qué se puede hacer. */
+function Block({ n, title, stat, text, action, onClick, action2, onClick2, primary, testid }: { n: number; title: string; stat: string; text: string; action: string; onClick: () => void; action2?: string; onClick2?: () => void; primary: boolean; testid: string }) {
+  return (
+    <section className="card flex flex-col p-5" data-testid={testid}>
+      <div className="flex items-center gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-700 text-sm font-semibold text-white">{n}</span>
+        <h2 className="text-lg font-semibold">{title}</h2>
+      </div>
+      <p className="mt-3 text-sm font-medium text-ink">{stat}</p>
+      <p className="mt-1 text-sm text-slate-600">{text}</p>
+      <div className="mt-auto flex flex-wrap gap-2 pt-4">
+        <button type="button" className={primary ? "btn-primary" : "btn"} onClick={onClick}>
+          {action}
+        </button>
+        {action2 && onClick2 && (
+          <button type="button" className="btn" onClick={onClick2}>
+            {action2}
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -78,7 +104,7 @@ function Step({ n, done, title, text, action, onClick, action2, onClick2 }: { n:
   );
 }
 
-export default function Panel({ folders, chain, folderId, materials, items, gradings, admin, open, go, reload }: Props) {
+export default function Panel({ folders, chain, folderId, materials, items, admin, open, go, reload, manage }: Props) {
   const { db, org } = useSession();
   const [extra, setExtra] = useState<Extra>({ quizzes: [], attempts: [], students: [], enrollments: [] });
   const [creating, setCreating] = useState(false);
@@ -123,38 +149,13 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
   const courses = folders.filter((f) => !f.parent_id).sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
   const c = count(folderId);
   const current = chain[chain.length - 1];
-  const hasSyllabus = useMemo(() => {
-    const sc = scopeMaterials(materials, folders, folderId);
-    return [...sc.own, ...sc.below, ...sc.inherited].some((m) => m.kind === "temario");
-  }, [materials, folders, folderId]);
-  const officialCount = useMemo(
-    () => items.reduce((n, i) => n + ((i.payload as { origen_id?: string }).origen_id ? itemQuestionCount(i) : 0), 0),
-    [items],
-  );
   const officialModal = official && <OfficialExams folderId={folderId} folders={folders} items={items} onClose={() => setOfficial(false)} onAdded={reload} />;
-  const grid = (children: ReactNode) => <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>;
-
-  const actions = grid(
-    <>
-      <Card testid="panel-nuevo-examen" primary title={tr("Nuevo examen en línea")} text={tr("Elige preguntas del banco y envía el enlace a tus alumnos. Se corrige solo.")} action={tr("Crear examen")} onClick={() => go("examen-nuevo")} />
-      <Card testid="panel-simulacro" title={tr("Simulacro en un clic")} text={tr("Un examen con preguntas al azar del banco y el formato del examen oficial, listo para enviar.")} action={tr("Crear simulacro")} onClick={() => go("simulacro")} />
-      <Card testid="panel-examenes" title={tr("Exámenes realizados")} text={tr("Consulta quién ha contestado, las notas y en qué falla más el grupo.")} stat={tr("{e} exámenes · {r} respuestas", { e: c.quizzes, r: c.answers })} action={tr("Ver exámenes")} onClick={() => go("examenes")} />
-      <Card testid="panel-generar" title={tr("Generar preguntas y casos")} text={tr("Preguntas tipo test, supuestos y casos prácticos a partir de vuestro temario.")} stat={tr("{n} en el banco", { n: items.length })} action={tr("Generar")} onClick={() => go("generar")} />
-      <Card testid="panel-oficiales" title={tr("Exámenes oficiales")} text={tr("Añade al banco exámenes reales de oposiciones anteriores, con sus respuestas.")} stat={tr("{n} preguntas oficiales en el banco", { n: officialCount })} action={tr("Ver exámenes oficiales")} onClick={() => setOfficial(true)} />
-      <Card testid="panel-materiales" title={tr("Temario e instrucciones")} text={tr("Sube el temario y los ejemplos, y deja escrito cómo queréis las preguntas.")} stat={tr("{n} documentos", { n: c.docs })} action={tr("Abrir materiales")} onClick={() => go("materiales")} />
-      <Card testid="panel-alumnos" title={current ? tr("Alumnos del curso") : tr("Alumnos")} text={tr("La lista de alumnos, la ficha de cada uno y su portal para practicar.")} stat={tr("{n} alumnos", { n: c.students })} action={tr("Ver alumnos")} onClick={() => go("alumnos")} />
-      <Card testid="panel-corregir" title={tr("Corregir un caso práctico")} text={tr("Pega o sube la respuesta de un alumno a un caso de desarrollo y la IA la corrige con vuestros criterios.")} action={tr("Corregir")} onClick={() => go("corregir")} />
-      <Card testid="panel-resultados" title={tr("Errores frecuentes")} text={tr("Qué falla cada alumno y el grupo en los casos prácticos, por tema y tipo de error.")} stat={tr("{n} correcciones", { n: gradings.length })} action={tr("Ver resultados")} onClick={() => go("resultados")} />
-    </>,
-  );
-
   if (!current)
     return (
       <div className="space-y-6" data-testid="ai-panel">
         <ErrorBox error={error} />
         <section>
-          <h2 className="text-lg font-semibold">{tr("Tus cursos")}</h2>
-          <p className="mt-1 text-sm text-slate-600">{tr("Un curso por cada oposición o grupo que preparáis. Cada curso tiene su temario, sus temas, sus exámenes y sus alumnos.")}</p>
+          <h2 className="sr-only">{tr("Tus cursos")}</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {courses.map((f) => {
               const k = count(f.id);
@@ -163,7 +164,7 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
                   key={f.id}
                   testid="panel-curso"
                   title={f.name}
-                  text={tr("{t} temas · {d} documentos", { t: k.topics, d: k.docs })}
+                  text={tr("{t} temas", { t: k.topics })}
                   stat={tr("{e} exámenes · {a} alumnos", { e: k.quizzes, a: k.students })}
                   action={tr("Abrir curso")}
                   onClick={() => open(f.id)}
@@ -196,39 +197,36 @@ export default function Panel({ folders, chain, folderId, materials, items, grad
             }}
           />
         )}
-        {courses.length > 0 && (
-          <section>
-            <h2 className="text-lg font-semibold">{tr("Toda la organización")}</h2>
-            <p className="mb-3 mt-1 text-sm text-slate-600">{tr("Lo mismo, pero juntando todos los cursos. Para trabajar en uno concreto, ábrelo arriba.")}</p>
-            {actions}
-          </section>
-        )}
       </div>
     );
 
-  const depth = chain.length;
+  const portalOpen = !!chain[0]?.practice;
   return (
     <div className="space-y-6" data-testid="ai-panel">
       <ErrorBox error={error} />
-      <section>
-        <h2 className="text-lg font-semibold">
-          <span className="mr-2 text-sm font-normal text-slate-500">{levelName(depth)}</span>
-          {current.name}
-        </h2>
-        <p className="mb-3 mt-1 text-sm text-slate-600">{tr("¿Qué quieres hacer?")}</p>
-        {actions}
-      </section>
+      <p className="text-slate-700">{tr("Un curso tiene tres cosas. Van en este orden:")}</p>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Block n={1} testid="panel-preguntas" title={tr("Preguntas")} stat={tr("{n} en el banco", { n: items.length })} text={tr("El banco de preguntas del curso. De aquí salen los exámenes y la práctica de los alumnos.")} action={items.length ? tr("Ver y añadir preguntas") : tr("Añadir preguntas")} primary={!items.length} onClick={() => go("generar")} />
+        <Block n={2} testid="panel-examenes" title={tr("Exámenes")} stat={tr("{e} exámenes · {r} respuestas", { e: c.quizzes, r: c.answers })} text={tr("Montas un examen con preguntas del banco, envías el enlace y se corrige solo. Después ves las notas y qué falla el grupo.")} action={tr("Nuevo examen")} primary={items.length > 0 && !c.quizzes} onClick={() => go("examen-nuevo")} action2={c.quizzes ? tr("Ver exámenes y resultados") : undefined} onClick2={() => go("examenes")} />
+        <Block n={3} testid="panel-alumnos" title={tr("Alumnos")} stat={`${tr("{n} alumnos", { n: c.students })} · ${portalOpen ? tr("portal abierto") : tr("portal cerrado")}`} text={tr("La lista del curso. Cada alumno entra con su código, hace los exámenes y practica en su portal.")} action={c.students ? tr("Ver alumnos") : tr("Añadir alumnos")} primary={false} onClick={() => go("alumnos")} />
+      </div>
       {officialModal}
       <section className="card p-5" data-testid="panel-pasos">
         <h2 className="text-base font-semibold">{tr("Primeros pasos")}</h2>
         <ol className="mt-2 divide-y divide-slate-100">
-          <Step n={1} done={items.length > 0} title={tr("Llena el banco de preguntas")} text={tr("Añade exámenes oficiales de convocatorias anteriores, o sube vuestro temario y genera preguntas con IA.")} action={tr("Exámenes oficiales")} onClick={() => setOfficial(true)} action2={hasSyllabus ? tr("Generar con IA") : tr("Subir temario")} onClick2={() => go(hasSyllabus ? "generar" : "materiales")} />
+          <Step n={1} done={items.length > 0} title={tr("Llena el banco de preguntas")} text={tr("Añade exámenes oficiales de convocatorias anteriores, o sube vuestro temario y genera preguntas con IA.")} action={tr("Exámenes oficiales")} onClick={() => setOfficial(true)} action2={tr("Generar con IA")} onClick2={() => go("generar")} />
           <Step n={2} done={c.students > 0} title={tr("Añade a tus alumnos")} text={tr("Pega la lista: cada uno recibe un código personal para entrar.")} action={tr("Añadir alumnos")} onClick={() => go("alumnos")} />
-          <Step n={3} done={c.quizzes > 0} title={tr("Pon un examen o un simulacro")} text={tr("Elige las preguntas, el tiempo y los intentos, y envía el enlace.")} action={tr("Crear examen")} onClick={() => go("examen-nuevo")} action2={tr("Simulacro")} onClick2={() => go("simulacro")} />
+          <Step n={3} done={c.quizzes > 0} title={tr("Pon un examen")} text={tr("Elige las preguntas, el tiempo y los intentos, y envía el enlace.")} action={tr("Nuevo examen")} onClick={() => go("examen-nuevo")} />
           <Step n={4} done={!!chain[0]?.practice} title={tr("Abre el portal del alumno")} text={tr("Para que practiquen por su cuenta con test al azar y repasen sus fallos.")} action={tr("Abrir portal")} onClick={() => go("alumnos")} />
           <Step n={5} done={c.answers > 0} title={tr("Consulta los resultados")} text={tr("Notas por alumno, preguntas más falladas y temas que hay que reforzar.")} action={tr("Ver exámenes")} onClick={() => go("examenes")} />
         </ol>
       </section>
+      {manage && (
+        <details data-testid="panel-manage">
+          <summary className="cursor-pointer text-sm text-slate-600">{tr("Cambiar el nombre del curso o eliminarlo")}</summary>
+          <div className="mt-2">{manage}</div>
+        </details>
+      )}
     </div>
   );
 }

@@ -1,261 +1,16 @@
 /** Exámenes en línea: el profesor los monta con preguntas del banco, comparte el enlace y ve los resultados. */
-import { useSearchParams } from "react-router-dom";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, ErrorBox, Field, Modal, Notice, Spinner, fmtDateTime, fmtNum } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiFolder, AiItem, CaseItem, CheckedQuestion, SupuestoItem, aiErrorMessage, folderSubtree, foldersInOrder } from "../../lib/ai";
-import { Enrollment, MAX_QUIZ_CASES, MAX_QUIZ_QUESTIONS, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isEmail, isQuizItem, itemQuestionCount, parseRoster, splitPreview, quizQuestions, quizStats, quizUrl } from "../../lib/quiz";
-import { pickRandom } from "../../lib/official";
+import { AiFolder, AiItem, aiErrorMessage } from "../../lib/ai";
+import { Enrollment, Quiz, QuizAttempt, Student, attemptsCsv, courseStudents, isCase, isEmail, parseRoster, splitPreview, quizStats, quizUrl } from "../../lib/quiz";
+
 import { useSession } from "../AuthContext";
-import { FillBank, MockForm, PortalBox, StudentProfile, topicOfItem } from "./StudentTools";
+import NewExam, { PENALTIES } from "./NewExam";
+import { PortalBox, StudentProfile } from "./StudentTools";
 
 const LETTERS = "ABCDE";
-const PENALTIES: [number, () => string][] = [
-  [0, () => tr("Los errores no restan")],
-  [0.25, () => tr("Cada error resta 1/4 de acierto")],
-  [0.3333, () => tr("Cada error resta 1/3 de acierto")],
-  [0.5, () => tr("Cada error resta 1/2 de acierto")],
-];
 const bar = (pct: number) => (pct < 50 ? "bg-red-600" : pct < 70 ? "bg-amber-600" : "bg-emerald-600");
-
-function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { items: AiItem[]; folderId: string | null; folders: AiFolder[]; students: Student[]; onCreated: (q: Quiz) => void; onCancel: () => void }) {
-  const { db, org } = useSession();
-  const usable = useMemo(() => items.filter(isQuizItem), [items]);
-  const [title, setTitle] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [penalty, setPenalty] = useState(0);
-  const [minutes, setMinutes] = useState("");
-  const [showResults, setShowResults] = useState(true);
-  // con alumnos en el curso, lo normal es que el examen sea para ellos
-  const [access, setAccess] = useState<"open" | "roster">(students.length ? "roster" : "open");
-  const [groupFilter, setGroupFilter] = useState("");
-  const [askContact, setAskContact] = useState(false);
-  const [reviewCases, setReviewCases] = useState(true);
-  const [maxAttempts, setMaxAttempts] = useState("1");
-  const [caseWeight, setCaseWeight] = useState(50);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const groups = useMemo(() => [...new Set(students.map((x) => x.group_label).filter(Boolean))].sort(), [students]);
-  // elegir al azar: cuántas, de qué tipo, de qué procedencia y de qué tema (o examen oficial)
-  const [rnd, setRnd] = useState({ n: "20", kind: "test", origin: "", topic: "", folder: "" });
-  // temas (carpetas) que tienen algo de ese tipo: se elige uno y entran él y lo que cuelga de él
-  const folderChoices = useMemo(() => {
-    const withItems = new Set(usable.filter((i) => i.kind === rnd.kind && i.folder_id && i.folder_id !== folderId).map((i) => i.folder_id as string));
-    return foldersInOrder(folders, folderId).filter((x) => [...folderSubtree(folders, x.folder.id)].some((id) => withItems.has(id)));
-  }, [usable, folders, folderId, rnd.kind]);
-  const inFolder = useMemo(() => (rnd.folder ? folderSubtree(folders, rnd.folder) : null), [folders, rnd.folder]);
-  const isOfficial = (i: AiItem) => !!(i.payload as { origen_id?: string }).origen_id;
-  const topics = useMemo(() => [...new Set(usable.filter((i) => i.kind === rnd.kind).map((i) => i.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [usable, rnd.kind]);
-  const pool = usable.filter((i) => i.kind === rnd.kind && (!rnd.origin || (rnd.origin === "oficial") === isOfficial(i)) && (!rnd.topic || i.topic === rnd.topic) && (!inFolder || (!!i.folder_id && inFolder.has(i.folder_id))) && !picked.includes(i.id));
-  const addRandom = () => setPicked((p) => [...p, ...pickRandom(pool, Math.max(1, Math.trunc(Number(rnd.n)) || 1)).map((i) => i.id)]);
-  // en el orden en que se han marcado
-  const chosen = picked.map((id) => usable.find((i) => i.id === id)).filter((i): i is AiItem => !!i);
-  const total = chosen.reduce((n, i) => n + itemQuestionCount(i), 0);
-  const nCases = chosen.filter((i) => i.kind === "caso").length;
-  const nTest = total - nCases;
-  const tooMany = total > MAX_QUIZ_QUESTIONS || nCases > MAX_QUIZ_CASES;
-  const label = (it: AiItem) => (it.kind === "caso" ? `${tr("Caso de desarrollo")}: ${(it.payload as CaseItem).titulo}` : it.kind === "supuesto" ? `${tr("Supuesto")}: ${(it.payload as SupuestoItem).titulo} (${tr("{n} preguntas", { n: itemQuestionCount(it) })})` : (it.payload as CheckedQuestion).enunciado);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!total || tooMany) return;
-    setBusy(true);
-    setError("");
-    try {
-      const [q] = await db.insert<Quiz>("ai_quizzes", {
-        org_id: org.id,
-        folder_id: folderId,
-        title: title.trim(),
-        penalty,
-        minutes: minutes ? Math.min(600, Math.max(1, Math.trunc(Number(minutes)))) : null,
-        show_results: showResults,
-        access,
-        ask_contact: access === "open" && askContact,
-        group_filter: access === "roster" ? groupFilter : "",
-        max_attempts: access === "roster" && maxAttempts ? Math.min(20, Math.max(1, Math.trunc(Number(maxAttempts)))) : null,
-        case_weight: caseWeight / 100,
-        review_cases: nCases > 0 && reviewCases,
-        questions: quizQuestions(chosen, topicOfItem(folders, folders.find((f) => f.id === folderId && !f.parent_id)?.id ?? null)),
-      });
-      onCreated(q);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (!usable.length)
-    return (
-      <Empty title={tr("Todavía no hay preguntas en el banco")} action={<FillBank folderId={folderId} onCancel={onCancel} />}>
-        {tr("Un examen en línea se monta con lo que hay en el banco. Añade un examen oficial o genera preguntas con IA, y vuelve aquí.")}
-      </Empty>
-    );
-  return (
-    <form onSubmit={submit} className="card space-y-4 p-5" data-testid="quiz-new">
-      <h2 className="text-base font-semibold">{tr("Nuevo examen en línea")}</h2>
-      <Field label={tr("Título")}>
-        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required placeholder={tr("Simulacro 3 · Procedimiento administrativo")} />
-      </Field>
-      <fieldset>
-        <legend className="label">{tr("Preguntas del examen ({n} elegidas)", { n: total })}</legend>
-        <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-slate-50 p-3" data-testid="quiz-random">
-          <label className="block text-xs text-slate-600">
-            {tr("Al azar")}
-            <input type="number" className="input mt-1 w-20 py-1.5" min={1} max={100} value={rnd.n} onChange={(e) => setRnd({ ...rnd, n: e.target.value })} aria-label={tr("Cuántas")} />
-          </label>
-          <label className="block text-xs text-slate-600">
-            {tr("Tipo")}
-            <select className="input mt-1 w-auto py-1.5" value={rnd.kind} onChange={(e) => setRnd({ ...rnd, kind: e.target.value, topic: "", folder: "" })}>
-              <option value="test">{tr("Preguntas tipo test")}</option>
-              <option value="supuesto">{tr("Supuestos tipo test")}</option>
-              <option value="caso">{tr("Casos de desarrollo")}</option>
-            </select>
-          </label>
-          <label className="block text-xs text-slate-600">
-            {tr("Procedencia")}
-            <select className="input mt-1 w-auto py-1.5" value={rnd.origin} onChange={(e) => setRnd({ ...rnd, origin: e.target.value })}>
-              <option value="">{tr("Todas")}</option>
-              <option value="oficial">{tr("Exámenes oficiales")}</option>
-              <option value="propia">{tr("Generadas con IA")}</option>
-            </select>
-          </label>
-          {folderChoices.length > 0 && (
-            <label className="block min-w-0 text-xs text-slate-600">
-              {tr("Tema")}
-              <select className="input mt-1 w-56 max-w-full py-1.5" value={rnd.folder} onChange={(e) => setRnd({ ...rnd, folder: e.target.value })} data-testid="quiz-random-folder">
-                <option value="">{tr("Todos los temas")}</option>
-                {folderChoices.map((x) => (
-                  <option key={x.folder.id} value={x.folder.id}>
-                    {"\u00A0\u00A0\u00A0".repeat(x.depth - 1) + x.folder.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {topics.length > 1 && (
-            <label className="block min-w-0 text-xs text-slate-600">
-              {tr("Examen de origen")}
-              <select className="input mt-1 w-56 max-w-full py-1.5" value={rnd.topic} onChange={(e) => setRnd({ ...rnd, topic: e.target.value })}>
-                <option value="">{tr("Todos")}</option>
-                {topics.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button type="button" className="btn-primary btn-sm" disabled={!pool.length} onClick={addRandom}>
-            {tr("Añadir al azar")}
-          </button>
-          <span className="text-xs text-slate-500">{tr("{n} disponibles", { n: pool.length })}</span>
-        </div>
-        <div className="mb-2 flex gap-2">
-          <button type="button" className="btn btn-sm" onClick={() => setPicked(usable.map((i) => i.id))}>
-            {tr("Marcar todas")}
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => setPicked([])}>
-            {tr("Quitar todas")}
-          </button>
-        </div>
-        <ul className="max-h-80 space-y-1 overflow-auto rounded-lg border border-slate-200 p-2 text-sm">
-          {usable.map((it) => (
-            <li key={it.id}>
-              <label className="flex items-start gap-2 rounded px-1 py-0.5 hover:bg-slate-50">
-                <input type="checkbox" className="mt-1" checked={picked.includes(it.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, it.id] : p.filter((x) => x !== it.id)))} />
-                <span className="min-w-0">
-                  <span className="break-words">{label(it)}</span>
-                  {it.topic && <span className="ml-2 text-xs text-slate-500">{it.topic}</span>}
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-        <span className={`mt-1 block text-xs ${tooMany ? "text-red-700" : "text-slate-500"}`}>
-          {tooMany ? tr("Un examen admite como mucho {n} preguntas y {c} casos de desarrollo.", { n: MAX_QUIZ_QUESTIONS, c: MAX_QUIZ_CASES }) : tr("Salen en el orden en que las marques. El examen guarda una copia: si luego borras o cambias el banco, no le afecta.")}
-        </span>
-      </fieldset>
-      {nCases > 0 && (
-        <Notice>
-          {tr("Los casos de desarrollo los corrige la IA en cuanto el alumno envía el examen, con la solución y los criterios del caso. Tarda alrededor de un minuto por alumno.")}
-        </Notice>
-      )}
-      {nCases > 0 && nTest > 0 && (
-        <Field label={tr("Peso de los casos de desarrollo en la nota (%)")} hint={tr("El resto es la parte tipo test.")}>
-          <input type="number" className="input w-28" min={0} max={100} step={5} value={caseWeight} onChange={(e) => setCaseWeight(Math.min(100, Math.max(0, Number(e.target.value))))} />
-        </Field>
-      )}
-      {nCases > 0 && (
-        <label className="flex items-start gap-2 text-sm" data-testid="quiz-review-cases">
-          <input type="checkbox" className="mt-1" checked={reviewCases} onChange={(e) => setReviewCases(e.target.checked)} />
-          <span>
-            {tr("Revisar yo la corrección de los casos antes de que el alumno vea su nota")}
-            <span className="block text-xs text-slate-500">{tr("La IA corrige al momento, pero el alumno solo ve la nota y la valoración cuando tú la publicas; antes puedes cambiar la nota. Si lo desmarcas, la ve nada más enviar.")}</span>
-          </span>
-        </label>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={tr("Quién puede hacerlo")}>
-          <select className="input" value={access} onChange={(e) => setAccess(e.target.value as "open" | "roster")}>
-            <option value="open">{tr("Cualquiera con el enlace (escribe su nombre)")}</option>
-            <option value="roster">{tr("Solo alumnos de la lista, con su código personal")}</option>
-          </select>
-        </Field>
-        {access === "roster" && (
-          <Field label={tr("Intentos por alumno")} hint={tr("Vacío = sin límite")}>
-            <input type="number" className="input" min={1} max={20} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} />
-          </Field>
-        )}
-        {access === "roster" && groups.length > 0 && (
-          <Field label={tr("Grupo")}>
-            <select className="input" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
-              <option value="">{tr("Todos los grupos")}</option>
-              {groups.map((g) => (
-                <option key={g}>{g}</option>
-              ))}
-            </select>
-          </Field>
-        )}
-      </div>
-      {access === "roster" && !students.length && <Notice tone="warn">{tr("Todavía no hay alumnos en la lista. Puedes crear el examen ahora y añadirlos después en «Alumnos»: hasta entonces nadie podrá entrar.")}</Notice>}
-      {access === "open" && <p className="text-xs text-slate-500">{tr("Con el enlace abierto no se comprueba quién contesta ni cuántas veces. Para controlar la identidad y los intentos, usa la lista de alumnos.")}</p>}
-      {access === "open" && (
-        <label className="flex items-start gap-2 text-sm" data-testid="quiz-ask-contact">
-          <input type="checkbox" className="mt-1" checked={askContact} onChange={(e) => setAskContact(e.target.checked)} />
-          <span>
-            {tr("Pedir correo y teléfono antes de empezar (test gratuito para captar interesados)")}
-            <span className="block text-xs text-slate-500">{tr("Quien lo haga deja su correo (y su teléfono, si quiere) y acepta que le contactéis; ve su corrección al momento. Los contactos salen en los resultados y en el CSV. Sois responsables de esos datos: usadlos solo para lo que han aceptado.")}</span>
-          </span>
-        </label>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={tr("Penalización")}>
-          <select className="input" value={penalty} onChange={(e) => setPenalty(Number(e.target.value))}>
-            {PENALTIES.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l()}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label={tr("Tiempo (minutos)")} hint={tr("Vacío = sin límite")}>
-          <input type="number" className="input" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-        </Field>
-      </div>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-1" checked={showResults} onChange={(e) => setShowResults(e.target.checked)} />
-        <span>{tr("Al enviar, el alumno ve su nota, qué ha fallado, la respuesta correcta y la explicación")}</span>
-      </label>
-      <ErrorBox error={error} />
-      <div className="flex gap-2">
-        <button className="btn-primary" disabled={busy || !total || tooMany}>
-          {tr("Crear examen")}
-        </button>
-        <button type="button" className="btn" onClick={onCancel}>
-          {tr("Cancelar")}
-        </button>
-      </div>
-    </form>
-  );
-}
 
 type Course = { id: string; name: string } | null;
 
@@ -368,9 +123,11 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
   return (
     <div className="space-y-4" data-testid="quiz-students">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn btn-sm" onClick={onBack}>
-          ← {backLabel}
-        </button>
+        {backLabel && (
+          <button className="btn btn-sm" onClick={onBack}>
+            ← {backLabel}
+          </button>
+        )}
         <h2 className="mr-auto text-lg font-semibold">{course ? tr("Alumnos de {curso} ({n})", { curso: course.name, n: students.length }) : tr("Alumnos ({n})", { n: students.length })}</h2>
         <button
           className="btn btn-sm"
@@ -837,13 +594,12 @@ function QuizDetail({ quiz, students, hidden, onBack, onChanged }: { quiz: Quiz;
  * @param course  curso de la carpeta abierta (null en la raíz de la organización)
  * @param initial qué abrir al entrar: el formulario de examen nuevo o la lista de alumnos
  */
-export default function Quizzes({ items, folderId, folders, course, initial, inScope, goGenerate, onFolderChanged }: { items: AiItem[]; folderId: string | null; folders: AiFolder[]; course: Course; onFolderChanged: () => Promise<void>; initial?: "nuevo" | "alumnos" | "simulacro" | null; inScope: (folderId: string | null) => boolean; goGenerate: () => void }) {
+export default function Quizzes({ items, folders, course, initial, inScope, footer, onFolderChanged }: { items: AiItem[]; folderId: string | null; folders: AiFolder[]; course: Course; onFolderChanged: () => Promise<void>; initial?: "nuevo" | "alumnos" | "simulacro" | null; footer?: React.ReactNode; inScope: (folderId: string | null) => boolean; }) {
   const { db, org } = useSession();
   const [quizzes, setQuizzes] = useState<Quiz[] | null>(null);
   const [counts, setCounts] = useState<Record<string, { n: number; sum: number }>>({});
   const [students, setStudents] = useState<Student[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  const [, setParams] = useSearchParams();
   const [roster, setRoster] = useState(initial === "alumnos");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(initial === "nuevo");
@@ -886,34 +642,22 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   if (!quizzes) return error ? <ErrorBox error={error} onRetry={load} /> : <Spinner />;
   const mine = courseStudents(students, enrollments, course?.id);
   if (current) return <QuizDetail quiz={current} hidden={hidden} students={courseStudents(students, enrollments, current.course_id)} onBack={() => setOpenId(null)} onChanged={load} />;
-  if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} folders={folders} items={items} quizzes={quizzes} backLabel={initial === "alumnos" ? tr("Panel del curso") : tr("Exámenes en línea")} onBack={() => (initial === "alumnos" ? setParams({ tab: "panel", ...(folderId ? { carpeta: folderId } : {}) }, { replace: true }) : setRoster(false))} onChanged={load} onFolderChanged={onFolderChanged} />;
-  if (mock)
+  if (roster) return <Students all={students} enrollments={enrollments} course={course} courseFolder={courseFolder} folders={folders} items={items} quizzes={quizzes} backLabel={initial === "alumnos" ? "" : tr("Exámenes")} onBack={() => setRoster(false)} onChanged={load} onFolderChanged={onFolderChanged} />;
+  if (creating || mock)
     return (
-      <MockForm
-        items={items}
+      <NewExam
         folders={folders}
-        folderId={folderId}
+        students={mine}
+        items={items}
         course={courseFolder}
-        students={mine}
-        onCancel={() => setMock(false)}
-        onCreated={async (q) => {
+        initialMode="curso"
+        onCancel={() => {
+          setCreating(false);
           setMock(false);
-          await load();
-          await onFolderChanged();
-          setOpenId(q.id);
         }}
-      />
-    );
-  if (creating)
-    return (
-      <NewQuiz
-        folders={folders}
-        students={mine}
-        items={items}
-        folderId={folderId}
-        onCancel={() => setCreating(false)}
         onCreated={async (q) => {
           setCreating(false);
+          setMock(false);
           await load();
           setOpenId(q.id);
         }}
@@ -931,17 +675,13 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
   return (
     <div className="space-y-4" data-testid="ai-quizzes">
       <ErrorBox error={error} />
-      <Notice>{tr("Monta un examen con preguntas del banco y envía el enlace a tus alumnos. Lo contestan desde el móvil o el ordenador, sin crear cuenta, y se corrige solo.")}</Notice>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="mr-auto text-base font-semibold">{tr("Exámenes en línea ({n})", { n: shown.length })}</h2>
-        <button className="btn" onClick={() => setRoster(true)}>
-          {tr("Alumnos ({n})", { n: mine.length })}
-        </button>
-        <button className="btn" onClick={() => setMock(true)} data-testid="quiz-mock">
-          {tr("Simulacro en un clic")}
-        </button>
-        <button className="btn-primary" onClick={() => (items.some(isQuizItem) ? setCreating(true) : goGenerate())}>
-          {items.some(isQuizItem) ? tr("Nuevo examen") : tr("Generar preguntas primero")}
+        <div className="mr-auto">
+          <h2 className="text-lg font-semibold">{tr("Exámenes ({n})", { n: shown.length })}</h2>
+          <p className="text-sm text-slate-600">{tr("Montas un examen con preguntas del curso, envías el enlace y se corrige solo.")}</p>
+        </div>
+        <button className="btn-primary" onClick={() => setCreating(true)} data-testid="quiz-new-open">
+          + {tr("Nuevo examen")}
         </button>
       </div>
       {!shown.length ? (
@@ -973,6 +713,7 @@ export default function Quizzes({ items, folderId, folders, course, initial, inS
           ))}
         </ul>
       )}
+      {footer}
     </div>
   );
 }

@@ -110,7 +110,7 @@ export default function AppShell() {
                 <>
                   {/* con el asistente activado, el panel de cursos es el inicio */}
                   <NavLink to="/app/ia" className={nav}>
-                    {tr('Cursos y exámenes en línea')}
+                    {tr('Cursos')}
                   </NavLink>
                   <NavLink to="/app/examenes" className={nav}>
                     {tr('Exámenes en papel')}

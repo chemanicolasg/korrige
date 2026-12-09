@@ -129,28 +129,23 @@ interface Ctx {
 const STEPS = (): { title: string; text: string; tip: string }[] => [
   {
     title: tr("Un curso por cada oposición"),
-    text: tr("Crea el curso eligiendo la oposición en el catálogo: sale con todos sus temas oficiales. Si no está, pega el programa o empieza en blanco."),
+    text: tr("Crea el curso eligiendo la oposición en el catálogo: sale con todos sus temas oficiales. Dentro de cada curso hay tres pestañas: Preguntas, Exámenes y Alumnos."),
     tip: tr("Cada curso tiene su banco de preguntas, sus exámenes y sus propios alumnos."),
   },
   {
-    title: tr("Llena el banco de preguntas"),
-    text: tr("Dos caminos, y puedes usar los dos: añadir exámenes oficiales de convocatorias anteriores (ya vienen con su respuesta) o subir vuestro temario y generar preguntas y casos con IA."),
+    title: tr("1. Preguntas: el banco del curso"),
+    text: tr("Aquí se guardan todas las preguntas. Se añaden de tres maneras: de un examen oficial, de vuestros propios tests o nuevas con IA a partir de vuestro temario."),
     tip: tr("Las preguntas generadas son un borrador: revísalas antes de dárselas a los alumnos."),
   },
   {
-    title: tr("Añade a tus alumnos"),
-    text: tr("Pega la lista del curso. Cada alumno recibe un código personal con el que entra, sin crear cuenta. Si abres el portal del alumno, además practica por su cuenta y repasa sus fallos."),
-    tip: tr("Un alumno solo entra en los cursos en los que está matriculado."),
+    title: tr("2. Exámenes"),
+    text: tr("«Nuevo examen» pregunta tres cosas: qué preguntas lleva (al azar de todo el curso, de unos temas, o elegidas a mano), quién lo hace y las opciones. Envías el enlace y se corrige solo."),
+    tip: tr("Al abrir un examen ves la nota de cada alumno, los temas flojos del grupo y las preguntas más falladas."),
   },
   {
-    title: tr("Pon exámenes y simulacros"),
-    text: tr("Monta un examen eligiendo preguntas (a mano o al azar por tema) o crea un simulacro con el formato del examen oficial en un clic. Envías el enlace y se corrige solo."),
-    tip: tr("Tú decides el tiempo, los intentos, si los errores restan y si el alumno ve la corrección."),
-  },
-  {
-    title: tr("Mira los resultados"),
-    text: tr("De cada examen: nota de cada alumno, preguntas más falladas y temas flojos del grupo. De cada alumno: su ficha con la evolución y sus temas débiles."),
-    tip: tr("Los casos de desarrollo los corrige la IA con vuestros criterios, y el alumno ve la valoración."),
+    title: tr("3. Alumnos"),
+    text: tr("Pega la lista del curso. Cada alumno recibe un código personal con el que entra, sin crear cuenta. Si abres su portal, además practica por su cuenta y repasa sus fallos."),
+    tip: tr("Puedes enviarles el acceso por correo y ver el portal tú mismo con «Ver como alumno»."),
   },
 ];
 
@@ -757,6 +752,9 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const [visible, setVisible] = useState(30);
   const [official, setOfficial] = useState(false);
   const [importing, setImporting] = useState(false);
+  /** Formulario de «Generar con IA» abierto. */
+  const [gen, setGen] = useState(false);
+  const here = ctx.chain[ctx.chain.length - 1]?.name ?? tr("el banco general");
   const [editing, setEditing] = useState<AiItem | null>(null);
   // las preguntas tipo test se piden en tandas de 20 (cada tanda es un uso), hasta 100 de una vez
   const BATCH = 20;
@@ -765,23 +763,6 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const min = kind === "supuesto" ? 5 : 1;
   const shown = ctx.items.filter((i) => filter === "todo" || i.kind === filter);
 
-  // sin temario no se puede generar, pero el banco (por ejemplo, exámenes oficiales) se sigue viendo
-  const noSyllabus = (
-    <div className="h-fit">
-      <Empty
-        title={tr("Primero sube un tema")}
-        action={
-          <button className="btn-primary" onClick={goMaterials}>
-            {tr("Ir a Materiales")}
-          </button>
-        }
-      >
-        {tr(
-          "Las preguntas y los casos se generan a partir del temario o la normativa que subas.",
-        )}
-      </Empty>
-    </div>
-  );
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -828,7 +809,10 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         ...(made && made < total && kind === "test" ? [tr("Se han generado {n} de las {t} preguntas pedidas: el temario elegido no da para más sin repetirse.", { n: made, t: total })] : []),
         ...(dropped ? [tr("Se han descartado {n} preguntas mal formadas.", { n: dropped })] : []),
       ]);
-      if (made) setFilter(kind);
+      if (made) {
+        setFilter(kind);
+        setGen(false);
+      }
       await ctx.reload().catch(() => undefined);
       setProgress(null);
       setBusy(false);
@@ -853,13 +837,42 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
     URL.revokeObjectURL(url);
   }
   return (
-    <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-      {!temarios.length ? (
-        noSyllabus
-      ) : (
+    <div className="space-y-5">
+      <section data-testid="bank-add">
+        <h2 className="text-lg font-semibold">{tr("Añadir preguntas")}</h2>
+        <p className="text-sm text-slate-600">{tr("Hay tres maneras. Las preguntas se guardan en «{donde}».", { donde: here })}</p>
+        <div className="mt-3 grid gap-3 md:grid-cols-3">
+          <button type="button" className="card p-4 text-left hover:border-brand-600" onClick={() => setOfficial(true)} data-testid="bank-add-official">
+            <span className="block font-semibold text-ink">{tr("De un examen oficial")}</span>
+            <span className="mt-1 block text-sm text-slate-600">{tr("Preguntas reales de convocatorias anteriores, con su respuesta. Un clic.")}</span>
+          </button>
+          <button type="button" className="card p-4 text-left hover:border-brand-600" onClick={() => setImporting(true)} data-testid="bank-import-open">
+            <span className="block font-semibold text-ink">{tr("De vuestros tests")}</span>
+            <span className="mt-1 block text-sm text-slate-600">{tr("Pegáis el texto o subís el PDF con sus respuestas y pasan al banco.")}</span>
+          </button>
+          <button type="button" className="card p-4 text-left hover:border-brand-600" onClick={() => setGen(true)} data-testid="bank-add-ai">
+            <span className="block font-semibold text-ink">{tr("Nuevas, con IA")}</span>
+            <span className="mt-1 block text-sm text-slate-600">{tr("Subís un tema o una norma y la IA redacta preguntas y casos, con su respuesta y su artículo.")}</span>
+          </button>
+        </div>
+      </section>
+      {gen && (
+        <Modal title={tr("Generar preguntas con IA")} onClose={() => setGen(false)} wide>
+          <p className="mb-3 text-sm text-slate-600">
+            {tr("Se guardarán en «{donde}». Para que vayan a un tema concreto, cierra y entra antes en ese tema. Lo que genera la IA es un borrador: revísalo antes de usarlo.", { donde: here })}{" "}
+            <button type="button" className="text-brand-800 underline" onClick={goMaterials}>
+              {tr("Instrucciones y ejemplos de estilo")}
+            </button>
+          </p>
+          {!temarios.length ? (
+            <div className="space-y-3" data-testid="ai-generate-upload">
+              <Notice>{tr("Primero hace falta el texto del que saldrán las preguntas: sube el tema o la norma en PDF o Word, o pega el texto.")}</Notice>
+              <MaterialForm kind="temario" folderId={ctx.folderId} onSaved={ctx.reload} />
+            </div>
+          ) : (
       <form
         onSubmit={submit}
-        className="card h-fit space-y-4 p-5"
+        className="space-y-4"
         data-testid="ai-generate-form"
       >
         <fieldset>
@@ -1011,11 +1024,26 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           </Notice>
         )}
       </form>
+          )}
+        </Modal>
       )}
       <section>
+        {!gen && <ErrorBox error={error} />}
+        {!gen && notes.length > 0 && (
+          <div className="mb-3">
+            <Notice tone="warn">
+              <ul className="list-disc pl-4">
+                {notes.map((n, i) => (
+                  <li key={i}>{n}</li>
+                ))}
+              </ul>
+            </Notice>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="mr-auto text-base font-semibold">
+          <h2 className="mr-auto text-lg font-semibold">
             {tr("Banco de preguntas ({n})", { n: shown.length })}
+            <span className="ml-2 text-sm font-normal text-slate-500">{here}</span>
           </h2>
           <select
             className="input w-auto py-1.5"
@@ -1023,17 +1051,11 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
             onChange={(e) => setFilter(e.target.value as typeof filter)}
             aria-label={tr("Filtrar")}
           >
-            <option value="todo">{tr("Todo")}</option>
+            <option value="todo">{tr("Todos los tipos")}</option>
             <option value="test">{tr("Preguntas tipo test")}</option>
             <option value="supuesto">{tr("Supuestos tipo test")}</option>
             <option value="caso">{tr("Casos prácticos")}</option>
           </select>
-          <button className="btn btn-sm" onClick={() => setOfficial(true)}>
-            + {tr("Exámenes oficiales")}
-          </button>
-          <button className="btn btn-sm" onClick={() => setImporting(true)} data-testid="bank-import-open">
-            + {tr("Importar vuestras preguntas")}
-          </button>
           <ExplainButton
             call={ctx.call}
             items={shown}
@@ -1079,7 +1101,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
         )}
         {!shown.length && !busy && (
           <p className="mt-6 text-sm text-slate-500">
-            {tr("Todavía no hay nada generado.")}
+            {tr("Todavía no hay preguntas aquí. Añade las primeras con una de las tres opciones de arriba.")}
           </p>
         )}
         <ul className="mt-3 space-y-3">
@@ -1719,7 +1741,7 @@ function Results({ ctx, goGrade }: { ctx: Ctx; goGrade: () => void }) {
 // ---------------------------------------------------------------------------
 
 /** Dónde estás (organización › curso › tema › carpeta) y lo que cuelga de ahí. */
-function FolderBar({ ctx }: { ctx: Ctx }) {
+function FolderBar({ ctx, chips = true }: { ctx: Ctx; chips?: boolean }) {
   const { db, org } = useSession();
   const [form, setForm] = useState<{
     mode: "new" | "rename";
@@ -1845,7 +1867,7 @@ function FolderBar({ ctx }: { ctx: Ctx }) {
           </span>
         )}
       </nav>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className={chips ? "mt-3 flex flex-wrap items-center gap-2" : "hidden"}>
         {children.map((f) => (
           <button
             key={f.id}
@@ -2004,7 +2026,9 @@ export default function AiPage() {
 
   const ctx = useMemo<Ctx | null>(() => {
     if (!data) return null;
-    const chain = folderChain(data.folders, wanted);
+    const full = folderChain(data.folders, wanted);
+    // solo «Preguntas» (y su temario) se mira tema a tema; exámenes, alumnos e inicio son del curso entero
+    const chain = tab === "generar" || tab === "materiales" ? full : full.slice(0, 1);
     const folderId = chain.length ? chain[chain.length - 1].id : null;
     const sub = folderSubtree(data.folders, folderId);
     const inScope = (f: string | null) => !folderId || (!!f && sub.has(f));
@@ -2039,35 +2063,57 @@ export default function AiPage() {
       /* sin almacenamiento */
     }
   };
-  // sin pestañas: se entra a cada sección desde las tarjetas del panel y se vuelve con un botón
-  const sections: Record<Exclude<Tab, "panel">, string> = {
-    materiales: tr("Temario e instrucciones"),
-    generar: tr("Generar preguntas y casos"),
-    examenes: tr("Exámenes en línea"),
-    corregir: tr("Corregir un caso práctico"),
-    resultados: tr("Errores frecuentes"),
+  const course = ctx?.chain[0] ?? null;
+  // Un curso tiene tres cosas: preguntas, exámenes y alumnos. Son sus pestañas, siempre a la vista.
+  type Main = "inicio" | "preguntas" | "examenes" | "alumnos";
+  const main: Main = tab === "panel" ? "inicio" : tab === "generar" || tab === "materiales" ? "preguntas" : tab === "examenes" && view === "alumnos" ? "alumnos" : "examenes";
+  const goMain = (m: Main) => {
+    if (!course) return;
+    if (m === "inicio") go("panel", course.id);
+    else if (m === "preguntas") go("generar", course.id);
+    else if (m === "examenes") go("examenes", course.id);
+    else go("examenes", course.id, "alumnos");
+  };
+  const mains: [Main, string][] = [
+    ["inicio", tr("Inicio")],
+    ["preguntas", tr("Preguntas")],
+    ["examenes", tr("Exámenes")],
+    ["alumnos", tr("Alumnos")],
+  ];
+  // pantallas secundarias: cuelgan de una pestaña y vuelven a ella
+  const sub: Partial<Record<Tab, { title: string; back: string; to: Main }>> = {
+    materiales: { title: tr("Temario e instrucciones"), back: tr("Preguntas"), to: "preguntas" },
+    corregir: { title: tr("Corregir un caso práctico suelto"), back: tr("Exámenes"), to: "examenes" },
+    resultados: { title: tr("Errores frecuentes en los casos prácticos"), back: tr("Exámenes"), to: "examenes" },
   };
 
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">
-            {tr("Cursos y exámenes en línea")}{" "}
-            <span className="badge ml-1 bg-brand-50 align-middle text-brand-800">
-              {tr("Versión de prueba")}
-            </span>
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            {tr(
-              "Genera preguntas y casos prácticos a partir de vuestro temario, corrige las respuestas y mira qué falla cada alumno.",
-            )}
-          </p>
+        <div className="min-w-0">
+          {course ? (
+            <>
+              <button className="text-sm text-brand-800 hover:underline" onClick={() => go("panel", null)} data-testid="ai-all-courses">
+                ← {tr("Todos los cursos")}
+              </button>
+              <h1 className="mt-1 break-words text-2xl font-semibold" data-testid="ai-course-title">
+                {course.name}
+              </h1>
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl font-semibold">
+                {tr("Cursos")}{" "}
+                <span className="badge ml-1 bg-brand-50 align-middle text-brand-800">{tr("Versión de prueba")}</span>
+              </h1>
+              <p className="mt-1 text-sm text-slate-600">{tr("Un curso por cada oposición que preparáis. Cada curso tiene sus preguntas, sus exámenes y sus alumnos.")}</p>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-3 text-sm text-slate-500">
           {quota && (
-            <span>
-              {tr("Usos de hoy: {used} de {limit}", {
+            <span title={tr("Generar, explicar o corregir con IA gasta usos. Se renuevan cada día.")}>
+              {tr("Usos de IA hoy: {used} de {limit}", {
                 used: quota.used,
                 limit: quota.limit,
               })}
@@ -2078,21 +2124,41 @@ export default function AiPage() {
           </button>
         </div>
       </div>
-      {ctx && (
-        <div className="mt-4">
-          <FolderBar ctx={ctx} />
+      {course && (
+        <div className="mt-4 flex flex-wrap gap-1 border-b border-slate-200" role="tablist" data-testid="ai-tabs">
+          {mains.map(([m, label]) => (
+            <button key={m} role="tab" aria-selected={main === m} className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${main === m ? "border-brand-700 text-brand-800" : "border-transparent text-slate-600 hover:text-ink"}`} onClick={() => goMain(m)} data-testid={`ai-tab-${m}`}>
+              {label}
+            </button>
+          ))}
         </div>
       )}
-      {tab !== "panel" && !(tab === "examenes" && view === "alumnos") && (
+      {sub[tab] && (
         <div className="mt-5 flex flex-wrap items-center gap-3" data-testid="ai-section">
-          <button className="btn btn-sm" onClick={() => setTab("panel")}>
-            ← {ctx?.chain.length ? tr("Panel del curso") : tr("Panel")}
+          <button className="btn btn-sm" onClick={() => (course ? (sub[tab]!.to === "preguntas" ? go("generar", wanted) : goMain(sub[tab]!.to)) : go("panel", null))}>
+            ← {course ? sub[tab]!.back : tr("Cursos")}
           </button>
-          <h2 className="text-lg font-semibold">{sections[tab]}</h2>
+          <h2 className="text-lg font-semibold">{sub[tab]!.title}</h2>
         </div>
+      )}
+      {ctx && course && (tab === "generar" || tab === "materiales") && (
+        <details className="mt-4" open={ctx.chain.length > 1} data-testid="ai-topics">
+          <summary className="cursor-pointer text-sm font-medium text-slate-700">
+            {ctx.chain.length > 1 ? tr("Estás viendo un tema del curso") : tr("Temas del curso ({n})", { n: ctx.folders.filter((f) => f.parent_id === course.id).length })}
+            <span className="ml-2 font-normal text-slate-500">{tr("Entra en un tema para ver o añadir solo sus preguntas; añade, renombra o borra temas.")}</span>
+          </summary>
+          <div className="mt-2 space-y-2">
+            {ctx.chain.length > 1 && (
+              <button className="btn btn-sm" onClick={() => go("generar", course.id)} data-testid="ai-topics-all">
+                ← {tr("Todas las preguntas del curso")}
+              </button>
+            )}
+            <FolderBar ctx={ctx} />
+          </div>
+        </details>
       )}
       <div className="mt-4 space-y-4">
-        {(tab === "generar" || tab === "corregir") && (
+        {tab === "corregir" && (
           <Notice>
             {tr(
               "Lo que genera la IA es un borrador: revísalo antes de dárselo a los alumnos. Las citas marcadas en verde se han localizado literalmente en vuestro temario.",
@@ -2104,6 +2170,7 @@ export default function AiPage() {
           !error && <Spinner />
         ) : tab === "panel" ? (
           <Panel
+            manage={course ? <FolderBar ctx={ctx} chips={false} /> : null}
             key={ctx.folderId}
             folders={ctx.folders}
             chain={ctx.chain}
@@ -2140,9 +2207,20 @@ export default function AiPage() {
             folders={ctx.folders}
             course={ctx.chain[0] ? { id: ctx.chain[0].id, name: ctx.chain[0].name } : null}
             initial={view === "nuevo" || view === "alumnos" || view === "simulacro" ? view : null}
+            footer={
+              <p className="text-sm text-slate-600">
+                {tr("Casos prácticos:")}{" "}
+                <button className="text-brand-800 underline" onClick={() => setTab("corregir")}>
+                  {tr("corregir un caso suelto")}
+                </button>{" "}
+                ·{" "}
+                <button className="text-brand-800 underline" onClick={() => setTab("resultados")}>
+                  {tr("errores frecuentes del grupo")}
+                </button>
+              </p>
+            }
             onFolderChanged={ctx.reload}
             inScope={ctx.inScope}
-            goGenerate={() => setTab("generar")}
           />
         ) : tab === "corregir" ? (
           <Grade key={ctx.folderId} ctx={ctx} />
