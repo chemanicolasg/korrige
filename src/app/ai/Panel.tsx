@@ -35,23 +35,6 @@ interface Extra {
   enrollments: Enrollment[];
 }
 
-function Card({ title, text, stat, action, primary, onClick, testid }: { title: string; text: string; stat?: string; action: string; primary?: boolean; onClick: () => void; testid: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      data-testid={testid}
-      className={`group flex h-full flex-col rounded-xl border p-5 text-left transition hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${primary ? "border-brand-700 bg-brand-700 text-white hover:bg-brand-800" : "border-slate-200 bg-white hover:border-brand-600"}`}
-    >
-      <span className={`text-base font-semibold ${primary ? "text-white" : "text-ink"}`}>{title}</span>
-      <span className={`mt-1 text-sm ${primary ? "text-brand-50" : "text-slate-600"}`}>{text}</span>
-      <span className="mt-auto flex items-end justify-between gap-3 pt-4">
-        <span className={`text-xs ${primary ? "text-brand-50" : "text-slate-500"}`}>{stat}</span>
-        <span className={`text-sm font-medium ${primary ? "text-white" : "text-brand-800"} group-hover:underline`}>{action} →</span>
-      </span>
-    </button>
-  );
-}
 
 /** Uno de los tres bloques del curso: número, qué es, cuánto hay y qué se puede hacer. */
 function Block({ n, title, stat, text, action, onClick, action2, onClick2, primary, testid }: { n: number; title: string; stat: string; text: string; action: string; onClick: () => void; action2?: string; onClick2?: () => void; primary: boolean; testid: string }) {
@@ -101,6 +84,30 @@ function Step({ n, done, title, text, action, onClick, action2, onClick2 }: { n:
         )}
       </span>
     </li>
+  );
+}
+
+/** Tonos pastel de las tarjetas de curso, en rotación. */
+const TONES = ["#c9dad2", "#f4bd82", "#dccfe2", "#f6c4b3"];
+function CourseCard({ tone, label, badge, title, text, onClick }: { tone: number; label: string; badge: string; title: string; text: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid="panel-curso"
+      onClick={onClick}
+      style={{ backgroundColor: TONES[tone] }}
+      className="group flex min-h-[15rem] flex-col rounded-[1.75rem] p-6 text-left transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+    >
+      <span className="flex w-full items-start justify-between gap-2">
+        <span className="border-b border-ink/70 pb-2 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-ink">{label}</span>
+        {badge && <span className="rounded-full bg-ink px-2.5 py-1 text-[0.6rem] font-semibold uppercase tracking-[0.14em] text-white">{badge}</span>}
+      </span>
+      <span className="mt-auto min-w-0 break-words pt-10 text-xl font-medium leading-snug tracking-tight text-ink">{title}</span>
+      <span className="mt-1.5 text-sm text-ink/70">{text}</span>
+      <span className="mt-5 flex h-10 w-10 items-center justify-center rounded-full bg-ink text-white transition group-hover:translate-x-1" aria-hidden>
+        →
+      </span>
+    </button>
   );
 }
 
@@ -156,17 +163,17 @@ export default function Panel({ folders, chain, folderId, materials, items, admi
         <ErrorBox error={error} />
         <section>
           <h2 className="sr-only">{tr("Tus cursos")}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {courses.map((f) => {
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {courses.map((f, i) => {
               const k = count(f.id);
               return (
-                <Card
+                <CourseCard
                   key={f.id}
-                  testid="panel-curso"
+                  tone={i % TONES.length}
+                  label={tr("{t} temas", { t: k.topics })}
+                  badge={f.practice ? tr("Portal abierto") : ""}
                   title={f.name}
-                  text={tr("{t} temas", { t: k.topics })}
-                  stat={tr("{e} exámenes · {a} alumnos", { e: k.quizzes, a: k.students })}
-                  action={tr("Abrir curso")}
+                  text={tr("{e} exámenes · {a} alumnos", { e: k.quizzes, a: k.students })}
                   onClick={() => open(f.id)}
                 />
               );
@@ -176,11 +183,14 @@ export default function Panel({ folders, chain, folderId, materials, items, admi
                 type="button"
                 data-testid="panel-nuevo-curso"
                 onClick={() => setCreating(true)}
-                className="flex h-full flex-col rounded-xl border border-dashed border-slate-400 bg-white p-5 text-left hover:border-brand-600"
+                className="group flex min-h-[15rem] flex-col rounded-[1.75rem] border-2 border-dashed border-slate-300 bg-white/60 p-6 text-left transition hover:border-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
               >
-                <span className="text-base font-semibold text-ink">+ {tr("Nuevo curso")}</span>
-                <span className="mt-1 text-sm text-slate-600">{tr("Elige una oposición del catálogo y se crea con todos sus temas, o pega el programa de la vuestra.")}</span>
-                <span className="mt-auto pt-4 text-sm font-medium text-brand-800">{tr("Crear curso")} →</span>
+                <span className="self-start border-b border-ink/70 pb-2 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-ink">{tr("Nuevo curso")}</span>
+                <span className="mt-auto pt-10 text-xl font-medium leading-snug tracking-tight text-ink">{tr("Crear curso")}</span>
+                <span className="mt-1.5 text-sm text-slate-600">{tr("Elige una oposición del catálogo y se crea con todos sus temas, o pega el programa de la vuestra.")}</span>
+                <span className="mt-5 flex h-10 w-10 items-center justify-center rounded-full border border-ink text-lg text-ink transition group-hover:bg-ink group-hover:text-white" aria-hidden>
+                  +
+                </span>
               </button>
             )}
           </div>

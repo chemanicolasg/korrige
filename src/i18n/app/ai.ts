@@ -632,6 +632,7 @@ export const ca: Record<string, string> = {
   "Todavía no habéis subido temario.": "Encara no heu pujat temari.",
   "Korrige trae los exámenes oficiales y los títulos de los temas; el contenido del temario lo subís vosotros y solo lo usa la IA para redactar y explicar preguntas. Los alumnos no lo ven.": "Korrige porta els exàmens oficials i els títols dels temes; el contingut del temari el pugeu vosaltres i només el fa servir la IA per redactar i explicar preguntes. Els alumnes no el veuen.",
   "Ver o subir temario": "Veure o pujar temari",
+  "Portal abierto": "Portal obert",
 };
 
 export const en: Record<string, string> = {
@@ -1267,4 +1268,5 @@ export const en: Record<string, string> = {
   "Todavía no habéis subido temario.": "You haven’t uploaded any syllabus yet.",
   "Korrige trae los exámenes oficiales y los títulos de los temas; el contenido del temario lo subís vosotros y solo lo usa la IA para redactar y explicar preguntas. Los alumnos no lo ven.": "Korrige comes with the official exams and the topic titles; the syllabus content is uploaded by you and is only used by the AI to write and explain questions. Students never see it.",
   "Ver o subir temario": "View or upload syllabus",
+  "Portal abierto": "Portal open",
 };
