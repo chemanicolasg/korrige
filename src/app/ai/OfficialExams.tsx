@@ -31,10 +31,21 @@ export default function OfficialExams({ folderId, folders, items, onClose, onAdd
   // con temas en el curso, las preguntas se pueden repartir entre ellos con IA
   const hasTopics = !!folderId && leafTopics(folders, folderId).length >= 2;
   const [sort, setSort] = useState(true);
+  const [suggested, setSuggested] = useState("");
 
   useEffect(() => {
     fetchOfficialIndex()
-      .then(setEntries)
+      .then((all) => {
+        setEntries(all);
+        // de entrada, los del cuerpo del curso: «Cos administratiu · Administrativa» → «Cos administratiu»
+        let top = folders.find((f) => f.id === folderId);
+        while (top?.parent_id) top = folders.find((f) => f.id === top!.parent_id);
+        const guess = (top?.name ?? "").split("·")[0].trim();
+        if (guess && searchOfficial(all, guess).length) {
+          setQuery(guess);
+          setSuggested(guess);
+        }
+      })
       .catch(() => setError(tr("No se ha podido cargar el banco de exámenes oficiales. Vuelve a intentarlo en un momento.")));
   }, []);
   const groups = useMemo(() => [...new Set((entries ?? []).map((e) => e.group))].sort(), [entries]);
@@ -51,18 +62,20 @@ export default function OfficialExams({ folderId, folders, items, onClose, onAdd
       const saved: AiItem[] = [];
       for (const part of chunk(rows, 100)) saved.push(...(await db.insert<AiItem>("ai_items", part)));
       setAdded((x) => [...x, e.id]);
+      // el banco de detrás se pone al día ya: el reparto por temas tarda un minuto
+      await onAdded();
       const tests = saved.filter((i) => i.kind === "test").map((i) => i.id);
       if (hasTopics && sort && tests.length) {
         setBusy(`${e.id}:sort`);
         try {
           const moved = await classifyItems((body) => db.invoke("ai", { ...body, org_id: org.id, folder_id: folderId }), tests);
+          await onAdded();
           setNote(tr("Añadido: {n} preguntas, {m} repartidas por temas. Las demás quedan en el curso, sin tema.", { n: tests.length, m: moved }));
         } catch (err) {
           // el examen ya está en el banco: solo ha fallado el reparto
           setError(tr("El examen está añadido, pero no se han podido repartir las preguntas por temas: {motivo}", { motivo: (err as Error).message }));
         }
       }
-      await onAdded();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -103,7 +116,18 @@ export default function OfficialExams({ folderId, folders, items, onClose, onAdd
           !error && <Spinner />
         ) : (
           <>
-            <p className="text-xs text-slate-500">{tr("{n} exámenes", { n: found.length })}</p>
+            <p className="text-xs text-slate-500" data-testid="official-count">
+              {tr("{n} exámenes", { n: found.length })}
+              {suggested && query === suggested && (
+                <>
+                  {" · "}
+                  {tr("Se muestran los de la oposición de este curso.")}{" "}
+                  <button type="button" className="font-medium text-brand-700 underline" onClick={() => setQuery("")} data-testid="official-all">
+                    {tr("Ver todos")}
+                  </button>
+                </>
+              )}
+            </p>
             <ul className="max-h-[26rem] divide-y divide-slate-100 overflow-auto rounded-lg border border-slate-200">
               {found.slice(0, 150).map((e) => (
                 <li key={e.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
@@ -113,11 +137,13 @@ export default function OfficialExams({ folderId, folders, items, onClose, onAdd
                       {e.kind} · {e.group} · {e.year} · {e.shift} · {tr("{n} preguntas", { n: e.questions })}
                     </span>
                   </span>
-                  {have.has(e.id) ? (
+                  {busy === `${e.id}:sort` ? (
+                    <span className="badge shrink-0 bg-amber-100 text-amber-800" data-testid="official-sorting">{tr("Repartiendo por temas…")}</span>
+                  ) : have.has(e.id) ? (
                     <span className="badge shrink-0 bg-emerald-100 text-emerald-800">✓ {tr("En el banco")}</span>
                   ) : (
                     <button className="btn btn-sm shrink-0" disabled={!!busy} onClick={() => void add(e)}>
-                      {busy === e.id ? tr("Añadiendo…") : busy === `${e.id}:sort` ? tr("Repartiendo por temas…") : tr("Añadir al banco")}
+                      {busy === e.id ? tr("Añadiendo…") : tr("Añadir al banco")}
                     </button>
                   )}
                 </li>

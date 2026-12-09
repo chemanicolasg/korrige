@@ -621,6 +621,8 @@ export const ca: Record<string, string> = {
   "Cambiar el nombre del curso o eliminarlo": "Canvia el nom del curs o elimina’l",
   "Exámenes ({n})": "Exàmens ({n})",
   "Montas un examen con preguntas del curso, envías el enlace y se corrige solo.": "Muntes un examen amb preguntes del curs, envies l’enllaç i es corregeix sol.",
+  "Se muestran los de la oposición de este curso.": "Es mostren els de l’oposició d’aquest curs.",
+  "Ver todos": "Veure’ls tots",
 };
 
 export const en: Record<string, string> = {
@@ -1245,4 +1247,6 @@ export const en: Record<string, string> = {
   "Cambiar el nombre del curso o eliminarlo": "Rename or delete the course",
   "Exámenes ({n})": "Exams ({n})",
   "Montas un examen con preguntas del curso, envías el enlace y se corrige solo.": "You build an exam from the course questions, send the link and it marks itself.",
+  "Se muestran los de la oposición de este curso.": "Showing the ones for this course’s exam.",
+  "Ver todos": "See all",
 };
