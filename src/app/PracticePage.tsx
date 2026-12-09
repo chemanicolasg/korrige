@@ -421,7 +421,7 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
           <p className="mt-2 text-sm text-slate-500">{t.noHistory}</p>
         ) : (
           <div className="mt-3 grid gap-5 sm:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <h3 className="text-sm font-semibold text-slate-700">{t.lastTests}</h3>
               <ul className="mt-2 space-y-1 text-sm">
                 {home.history.slice(0, 8).map((h, i) => (
@@ -435,7 +435,7 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
               </ul>
             </div>
             {weak.length > 0 && (
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-slate-700">{t.byTopic}</h3>
                 <ul className="mt-2 space-y-2 text-sm">
                   {weak.slice(0, 8).map((x) => {
@@ -443,8 +443,8 @@ function Portal({ code, pin, home, t, reload }: { code: string; pin: string; hom
                     return (
                       <li key={x.topic}>
                         <div className="flex justify-between gap-3">
-                          <span className="min-w-0 truncate">{x.topic}</span>
-                          <b className="tabular-nums">{Math.round(pct)} %</b>
+                          <span className="min-w-0 break-words">{x.topic}</span>
+                          <b className="shrink-0 whitespace-nowrap tabular-nums">{Math.round(pct)} %</b>
                         </div>
                         <div className="mt-1 h-1.5 rounded bg-slate-100">
                           <div className={`h-1.5 rounded ${bar(pct)}`} style={{ width: `${Math.max(3, pct)}%` }} />
