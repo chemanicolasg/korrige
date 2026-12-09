@@ -77,7 +77,7 @@ export default function AppShell() {
   // primera visita: tutorial de inicio. En la demo no se muestra (salvo que se fuerce para las pruebas)
   const forced = typeof localStorage !== 'undefined' && localStorage.getItem('korrige-tutorial') === '1';
   // (ese tutorial explica los exámenes en papel: en el panel del asistente no se abre solo, que ya tiene el suyo)
-  const firstVisit = !!org && !!profile && !profile.onboarded_at && (db.kind === 'supabase' || forced) && !loc.pathname.startsWith('/app/ia');
+  const firstVisit = !!org && !!profile && !profile.onboarded_at && (db.kind === 'supabase' || forced) && !loc.pathname.startsWith('/app/ia') && !aiOrgs.includes(org.id);
   const closeTutorial = () => {
     setShowTutorial(false);
     if (firstVisit) markOnboarded();
@@ -127,9 +127,12 @@ export default function AppShell() {
               <NavLink to="/app/plan" className={nav}>
                 {tr('Plan')}
               </NavLink>
-              <NavLink to="/app/guia" className={nav}>
-                {tr('Guía de impresión y escaneo')}
-              </NavLink>
+              {/* la guía de impresión es de los exámenes en papel: con cursos en línea solo sale dentro de esa sección */}
+              {(!aiOrgs.includes(org.id) || loc.pathname.startsWith('/app/examenes') || loc.pathname.startsWith('/app/guia')) && (
+                <NavLink to="/app/guia" className={nav}>
+                  {tr('Guía de impresión y escaneo')}
+                </NavLink>
+              )}
             </nav>
           )}
           <div className="ml-auto flex items-center gap-3 text-sm">

@@ -62,6 +62,8 @@ export interface Quiz {
   group_filter: string;
   max_attempts: number | null;
   case_weight: number;
+  /** El profesor revisa la corrección de los casos antes de que el alumno vea la nota. */
+  review_cases?: boolean;
   /** Examen abierto que pide correo y teléfono antes de enviar (captación de contactos). */
   ask_contact?: boolean;
   questions: QuizQuestion[];
@@ -80,7 +82,7 @@ export interface QuizAttempt {
   student_label: string;
   group_label: string;
   answers: Answer[];
-  status: 'pendiente' | 'corrigiendo' | 'corregido';
+  status: 'pendiente' | 'corrigiendo' | 'revision' | 'corregido';
   test_score: number | null;
   cases: CaseGrade[];
   n_correct: number;
@@ -100,6 +102,8 @@ export interface AttemptView {
   name: string;
   /** Faltan casos de desarrollo por corregir. */
   pending: boolean;
+  /** Corregido por la IA, pero el profesor aún no ha publicado la nota (entonces score viene vacío). */
+  in_review?: boolean;
   score: number;
   test_score: number | null;
   n_correct: number;

@@ -45,7 +45,7 @@ import {
   level,
 } from "../../lib/ai";
 import { useSession } from "../AuthContext";
-import { ExplainButton, ImportQuestions } from "./BankTools";
+import { EditItem, ExplainButton, ImportQuestions } from "./BankTools";
 import OfficialExams from "./OfficialExams";
 import Panel, { PanelTarget } from "./Panel";
 import Quizzes from "./Quizzes";
@@ -757,6 +757,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const [visible, setVisible] = useState(30);
   const [official, setOfficial] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [editing, setEditing] = useState<AiItem | null>(null);
   // las preguntas tipo test se piden en tandas de 20 (cada tanda es un uso), hasta 100 de una vez
   const BATCH = 20;
   const max = kind === "test" ? 100 : kind === "supuesto" ? 25 : 3;
@@ -1093,12 +1094,17 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
                   )}
                   {it.topic || tr("Sin tema")}
                 </span>
-                <button
-                  className="btn-ghost btn-sm text-red-700"
-                  onClick={() => void remove(it.id)}
-                >
-                  {tr("Eliminar")}
-                </button>
+                <span className="flex shrink-0 gap-1">
+                  <button className="btn-ghost btn-sm" onClick={() => setEditing(it)} data-testid="bank-edit-open">
+                    {it.kind === "test" ? tr("Editar") : tr("Cambiar de tema")}
+                  </button>
+                  <button
+                    className="btn-ghost btn-sm text-red-700"
+                    onClick={() => void remove(it.id)}
+                  >
+                    {tr("Eliminar")}
+                  </button>
+                </span>
               </div>
               {it.kind === "test" ? (
                 <QuestionCard n={i + 1} q={it.payload as CheckedQuestion} />
@@ -1114,6 +1120,9 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
           <button className="btn mt-3" onClick={() => setVisible((v) => v + 50)}>
             {tr("Ver más ({n} restantes)", { n: shown.length - visible })}
           </button>
+        )}
+        {editing && (
+          <EditItem item={editing} folders={ctx.folders} rootId={ctx.chain[0]?.id ?? null} onClose={() => setEditing(null)} onSaved={ctx.reload} />
         )}
         {importing && (
           <ImportQuestions

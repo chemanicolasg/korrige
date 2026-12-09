@@ -949,3 +949,16 @@ describe("importar y explicar preguntas", () => {
     expect(explainPrompt([{ enunciado: "¿Plazo?", opciones: ["Uno", "Tres"], correcta: 1 }])).toContain("Respuesta que consta como correcta: b");
   });
 });
+
+describe("idioma con el que nace un curso", () => {
+  it("catalán para un programa en catalán, y el de la aplicación en los demás", async () => {
+    const { courseLang } = await import("../src/app/ai/NewCourse");
+    const fs = await import("node:fs");
+    const cat = JSON.parse(fs.readFileSync("public/catalogo/g/2022355c.json", "utf8")).sections;
+    const cas = JSON.parse(fs.readFileSync("public/catalogo/g/age-auxiliar-2026.json", "utf8")).sections;
+    expect(courseLang(cat, "es")).toBe("ca");
+    expect(courseLang(cas, "es")).toBeNull();
+    expect(courseLang(cas, "ca")).toBe("ca");
+    expect(courseLang([], "en")).toBe("en");
+  });
+});

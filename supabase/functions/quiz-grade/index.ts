@@ -95,7 +95,8 @@ Deno.serve(async (req) => {
     });
     return data;
   };
-  if (attempt.status === "corregido")
+  // ya corregido, o corregido y a la espera de que el profesor publique la nota
+  if (attempt.status === "corregido" || attempt.status === "revision")
     return json(req, 200, { ok: true, result: await view() });
 
   const key = Deno.env.get("ANTHROPIC_API_KEY");
@@ -122,7 +123,7 @@ Deno.serve(async (req) => {
     const [{ data: quiz }, { data: access }, { count }] = await Promise.all([
       admin
         .from("ai_quizzes")
-        .select("id, org_id, folder_id, title, questions, case_weight")
+        .select("id, org_id, folder_id, title, questions, case_weight, review_cases")
         .eq("id", attempt.quiz_id)
         .single(),
       admin
@@ -210,7 +211,8 @@ Deno.serve(async (req) => {
       .update({
         cases,
         score,
-        status: "corregido",
+        // si el profesor quiere revisar los casos, el alumno no ve la nota hasta que la publique
+        status: quiz.review_cases && graded.length ? "revision" : "corregido",
         status_at: new Date().toISOString(),
       })
       .eq("id", attemptId);

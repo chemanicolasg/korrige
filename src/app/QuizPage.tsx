@@ -36,6 +36,7 @@ const STR = {
     gradeLater: 'Tu examen está enviado y guardado. La corrección del caso práctico todavía no está lista.',
     retry: 'Comprobar de nuevo',
     provisional: 'Nota provisional: falta la corrección de los casos prácticos.',
+    inReview: 'Tu examen está enviado. Tu profesor está revisando la corrección del caso práctico: vuelve a abrir este enlace más tarde para ver tu nota.',
     caseMark: 'Nota del caso',
     summary: 'Valoración',
     criteria: 'Criterios',
@@ -108,6 +109,7 @@ const STR = {
     gradeLater: 'El teu examen està enviat i desat. La correcció del cas pràctic encara no està llesta.',
     retry: 'Torna-ho a comprovar',
     provisional: 'Nota provisional: falta la correcció dels casos pràctics.',
+    inReview: 'El teu examen està enviat. El professor està revisant la correcció del cas pràctic: torna a obrir aquest enllaç més tard per veure la teva nota.',
     caseMark: 'Nota del cas',
     summary: 'Valoració',
     criteria: 'Criteris',
@@ -180,6 +182,7 @@ const STR = {
     gradeLater: 'Your exam has been submitted and saved. The case study marking is not ready yet.',
     retry: 'Check again',
     provisional: 'Provisional mark: the case studies have not been marked yet.',
+    inReview: 'Your exam has been submitted. Your teacher is reviewing the case study marking: open this link again later to see your mark.',
     caseMark: 'Case mark',
     summary: 'Assessment',
     criteria: 'Criteria',
@@ -363,13 +366,18 @@ function Result({ questions, result, onUpdate, t }: { questions: PublicQuestion[
     }
   }, [result.attempt_id, result.token, onUpdate]);
   useEffect(() => {
+    // a la espera de que el profesor publique: al volver a abrir la página se consulta si ya está
+    if (result.in_review)
+      void fetchAttempt(result.attempt_id, result.token)
+        .then((v) => v.status === 'ok' && !v.in_review && onUpdate(v))
+        .catch(() => undefined);
     if (result.pending) void grade();
     // solo al montar o al cambiar de intento
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result.attempt_id]);
 
   const nCases = questions.filter(isCase).length;
-  const tone = result.pending ? 'text-slate-500' : result.score >= 5 ? 'text-emerald-700' : 'text-red-700';
+  const tone = result.pending || result.in_review ? 'text-slate-500' : result.score >= 5 ? 'text-emerald-700' : 'text-red-700';
   return (
     <div data-testid="quiz-result">
       <div className="card p-6 text-center">
@@ -384,6 +392,10 @@ function Result({ questions, result, onUpdate, t }: { questions: PublicQuestion[
               </button>
             )}
           </div>
+        ) : result.in_review ? (
+          <p className="mx-auto mt-4 max-w-md text-sm text-slate-700" data-testid="quiz-in-review">
+            {t.inReview}
+          </p>
         ) : (
           <>
             <p className="mt-4 text-sm text-slate-600">{t.score}</p>
@@ -421,7 +433,7 @@ function Result({ questions, result, onUpdate, t }: { questions: PublicQuestion[
                       <summary className="cursor-pointer text-brand-800">{t.yourAnswer}</summary>
                       <p className="mt-2 whitespace-pre-line text-slate-700">{typeof mine === 'string' && mine ? mine : t.noAnswer}</p>
                     </details>
-                    {rv.grading ? <Feedback g={rv.grading} t={t} /> : !result.pending && <p className="mt-2 text-sm font-medium text-amber-800">{t.noAnswer}</p>}
+                    {rv.grading ? <Feedback g={rv.grading} t={t} /> : !result.pending && !result.in_review && <p className="mt-2 text-sm font-medium text-amber-800">{t.noAnswer}</p>}
                   </li>
                 );
               const ok = rv.correcta;

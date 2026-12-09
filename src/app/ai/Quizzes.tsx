@@ -30,6 +30,7 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
   const [access, setAccess] = useState<"open" | "roster">(students.length ? "roster" : "open");
   const [groupFilter, setGroupFilter] = useState("");
   const [askContact, setAskContact] = useState(false);
+  const [reviewCases, setReviewCases] = useState(true);
   const [maxAttempts, setMaxAttempts] = useState("1");
   const [caseWeight, setCaseWeight] = useState(50);
   const [busy, setBusy] = useState(false);
@@ -73,6 +74,7 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
         group_filter: access === "roster" ? groupFilter : "",
         max_attempts: access === "roster" && maxAttempts ? Math.min(20, Math.max(1, Math.trunc(Number(maxAttempts)))) : null,
         case_weight: caseWeight / 100,
+        review_cases: nCases > 0 && reviewCases,
         questions: quizQuestions(chosen, topicOfItem(folders, folders.find((f) => f.id === folderId && !f.parent_id)?.id ?? null)),
       });
       onCreated(q);
@@ -180,6 +182,15 @@ function NewQuiz({ items, folderId, folders, students, onCreated, onCancel }: { 
         <Field label={tr("Peso de los casos de desarrollo en la nota (%)")} hint={tr("El resto es la parte tipo test.")}>
           <input type="number" className="input w-28" min={0} max={100} step={5} value={caseWeight} onChange={(e) => setCaseWeight(Math.min(100, Math.max(0, Number(e.target.value))))} />
         </Field>
+      )}
+      {nCases > 0 && (
+        <label className="flex items-start gap-2 text-sm" data-testid="quiz-review-cases">
+          <input type="checkbox" className="mt-1" checked={reviewCases} onChange={(e) => setReviewCases(e.target.checked)} />
+          <span>
+            {tr("Revisar yo la corrección de los casos antes de que el alumno vea su nota")}
+            <span className="block text-xs text-slate-500">{tr("La IA corrige al momento, pero el alumno solo ve la nota y la valoración cuando tú la publicas; antes puedes cambiar la nota. Si lo desmarcas, la ve nada más enviar.")}</span>
+          </span>
+        </label>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={tr("Quién puede hacerlo")}>
@@ -449,6 +460,50 @@ function Students({ all, enrollments, course, courseFolder, folders, items, quiz
   );
 }
 
+/** El profesor ajusta la nota de cada caso y la publica (o la corrige si ya estaba publicada). */
+function PublishBar({ attempt, onDone }: { attempt: QuizAttempt; onDone: () => Promise<void> }) {
+  const { db } = useSession();
+  const cases = attempt.cases ?? [];
+  const [notes, setNotes] = useState<Record<number, string>>(() => Object.fromEntries(cases.map((c) => [c.q, String(c.nota)])));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const review = attempt.status === "revision";
+  const changed = cases.some((c) => Number(String(notes[c.q]).replace(",", ".")) !== Number(c.nota));
+  async function publish() {
+    setBusy(true);
+    setError("");
+    try {
+      const list = cases.map((c) => ({ q: c.q, nota: String(notes[c.q] ?? c.nota).replace(",", ".") })).filter((x) => /^\d+(\.\d+)?$/.test(x.nota) && Number(x.nota) <= 10);
+      if (list.length !== cases.length) throw new Error(tr("Cada nota tiene que ser un número entre 0 y 10."));
+      const r = await db.rpc<{ status: string }>("quiz_publish", { p_attempt: attempt.id, p_notes: list.map((x) => ({ q: x.q, nota: Number(x.nota) })) });
+      if (r.status !== "ok") throw new Error(tr("No se ha podido publicar la nota."));
+      await onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className={`mb-3 rounded-lg border p-3 text-sm ${review ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-slate-50"}`} data-testid="quiz-publish">
+      <p className="text-slate-700">{review ? tr("El alumno todavía no ve su nota. Revisa la corrección de la IA, cambia la nota si hace falta y publícala.") : tr("Nota publicada. Puedes corregirla: el alumno verá la nueva.")}</p>
+      <div className="mt-2 flex flex-wrap items-end gap-3">
+        {cases.map((c, k) => (
+          <label key={c.q} className="block text-xs text-slate-600">
+            {tr("Nota del caso {n}", { n: k + 1 })}
+            <input className="input mt-1 w-24 py-1.5" inputMode="decimal" value={notes[c.q] ?? ""} onChange={(e) => setNotes({ ...notes, [c.q]: e.target.value })} aria-label={tr("Nota del caso {n}", { n: k + 1 })} />
+          </label>
+        ))}
+        {(review || changed) && (
+          <button className="btn-primary btn-sm" disabled={busy} onClick={() => void publish()}>
+            {review ? tr("Publicar nota") : tr("Guardar nota")}
+          </button>
+        )}
+      </div>
+      <ErrorBox error={error} />
+    </div>
+  );
+}
+
 function ShareBox({ quiz }: { quiz: Quiz }) {
   const [copied, setCopied] = useState(false);
   const url = quizUrl(quiz.code);
@@ -676,7 +731,13 @@ function QuizDetail({ quiz, students, hidden, onBack, onChanged }: { quiz: Quiz;
                       </td>
                     )}
                     <td className="td text-slate-600">{a.group_label || "—"}</td>
-                    {a.status !== "corregido" ? (
+                    {a.status === "revision" ? (
+                      <td className="td">
+                        <button className="badge bg-brand-100 text-brand-900 hover:underline" onClick={() => setOpen(a)}>
+                          {tr("Por revisar")}
+                        </button>
+                      </td>
+                    ) : a.status !== "corregido" ? (
                       <td className="td">
                         <span className="badge bg-amber-100 text-amber-900">{tr("Pendiente")}</span>
                       </td>
@@ -705,7 +766,16 @@ function QuizDetail({ quiz, students, hidden, onBack, onChanged }: { quiz: Quiz;
         </>
       )}
       {open && (
-        <Modal title={`${open.student_label} · ${fmtNum(Number(open.score), 2)}`} onClose={() => setOpen(null)} wide>
+        <Modal title={open.status === "revision" ? `${open.student_label} · ${tr("Por revisar")}` : `${open.student_label} · ${fmtNum(Number(open.score), 2)}`} onClose={() => setOpen(null)} wide>
+          {hasCases && (open.status === "revision" || open.status === "corregido") && (
+            <PublishBar
+              attempt={open}
+              onDone={async () => {
+                setOpen(null);
+                await load();
+              }}
+            />
+          )}
           <ol className="max-h-[70vh] space-y-3 overflow-auto text-sm">
             {quiz.questions.map((q, i) => {
               if (isCase(q)) {

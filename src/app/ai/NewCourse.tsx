@@ -5,12 +5,25 @@
  */
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ErrorBox, Field, Modal, Notice, Spinner } from "../../components/ui";
-import { tr } from "../../i18n/app";
+import { appLocale, tr } from "../../i18n/app";
 import { AiFolder } from "../../lib/ai";
 import { CatalogEntry, FolderPlan, Program, ProgramSection, countTopics, entryBody, fetchCatalog, fetchProgram, parseProgram, planFolders, searchCatalog } from "../../lib/catalog";
 import { useSession } from "../AuthContext";
 
 type Mode = "catalogo" | "otros" | "pegar";
+
+/**
+ * Idioma con el que nace el curso: catalán si el programa está en catalán (los de la Generalitat) o
+ * si el profesor usa la aplicación en catalán; inglés si la usa en inglés; si no, sin fijar.
+ */
+export function courseLang(sections: ProgramSection[], locale: string = appLocale()): "ca" | "en" | null {
+  const text = sections.flatMap((s) => [s.name, ...s.topics.map((t) => t.text)]).join(" ").toLowerCase();
+  const count = (re: RegExp) => (text.match(re) ?? []).length;
+  const ca = count(/(^|[\s(«])(i|els|les|amb|dels|què|d'|l')(?=[\s\wàèéíòóú])/g);
+  const es = count(/(^|[\s(«])(y|los|las|con|del|qué|el)(?=\s)/g);
+  if (ca > 3 && ca > es) return "ca";
+  return locale === "ca" || locale === "en" ? locale : null;
+}
 
 export default function NewCourse({ onClose, onCreated }: { onClose: () => void; onCreated: (courseId: string) => Promise<void> | void }) {
   const { db, org } = useSession();
@@ -55,7 +68,7 @@ export default function NewCourse({ onClose, onCreated }: { onClose: () => void;
     setBusy(tr("Creando el curso…"));
     setError("");
     try {
-      const [course] = await db.insert<AiFolder>("ai_folders", { org_id: org.id, parent_id: null, name: courseName.trim().slice(0, 80), instructions: extra.instructions ?? "", n_options: extra.options ?? null, exam_format: extra.exam ?? null });
+      const [course] = await db.insert<AiFolder>("ai_folders", { org_id: org.id, parent_id: null, name: courseName.trim().slice(0, 80), instructions: extra.instructions ?? "", n_options: extra.options ?? null, exam_format: extra.exam ?? null, lang: courseLang(sections) });
       const addAll = async (parent: string, plan: FolderPlan[]) => {
         if (!plan.length) return;
         const rows = await db.insert<AiFolder>("ai_folders", plan.map((f) => ({ org_id: org.id, parent_id: parent, name: f.name, instructions: f.instructions })));

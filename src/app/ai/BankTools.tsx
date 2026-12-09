@@ -2,7 +2,8 @@
 import { ChangeEvent, FormEvent, useState } from "react";
 import { ErrorBox, Field, Modal, Notice } from "../../components/ui";
 import { tr } from "../../i18n/app";
-import { AiItem, CheckedQuestion, aiErrorMessage, extractText } from "../../lib/ai";
+import { AiFolder, AiItem, CheckedQuestion, aiErrorMessage, extractText, foldersInOrder } from "../../lib/ai";
+import { useSession } from "../AuthContext";
 
 type Call = <T>(body: Record<string, unknown>) => Promise<T>;
 const MAX_IMPORT_CHARS = 60_000;
@@ -146,5 +147,119 @@ export function ExplainButton({ call, items, materialIds, onDone, onMessage }: {
     <button className="btn btn-sm" disabled={!!busy} onClick={() => void run()} data-testid="bank-explain" title={tr("Añade a cada pregunta por qué es correcta la respuesta y el artículo en que se basa.")}>
       {busy || tr("Explicar con IA ({n})", { n: pending.length })}
     </button>
+  );
+}
+
+/**
+ * Editar un elemento del banco. En una pregunta tipo test se cambia todo (enunciado, opciones,
+ * respuesta correcta, fundamento y explicación); en cualquier elemento, el tema en el que está.
+ */
+export function EditItem({ item, folders, rootId, onClose, onSaved }: { item: AiItem; folders: AiFolder[]; rootId: string | null; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { db } = useSession();
+  const isTest = item.kind === "test";
+  const q = item.payload as CheckedQuestion;
+  const [enunciado, setEnunciado] = useState(isTest ? q.enunciado : "");
+  const [opciones, setOpciones] = useState<string[]>(isTest ? q.opciones : []);
+  const [correcta, setCorrecta] = useState(isTest ? q.correcta : 0);
+  const [fundamento, setFundamento] = useState(isTest ? (q.fundamento ?? "") : "");
+  const [explicacion, setExplicacion] = useState(isTest ? (q.explicacion ?? "") : "");
+  const [folder, setFolder] = useState(item.folder_id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // temas del mismo curso (o de toda la organización si el elemento está fuera de un curso)
+  const places = foldersInOrder(folders, rootId);
+  const root = folders.find((f) => f.id === rootId);
+  const clean = opciones.map((o) => o.trim());
+  const valid = !isTest || (enunciado.trim().length > 0 && clean.length >= 2 && clean.every(Boolean) && correcta < clean.length);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    setBusy(true);
+    setError("");
+    try {
+      const patch: Record<string, unknown> = { folder_id: folder || null };
+      if (isTest) {
+        const touched = enunciado.trim() !== q.enunciado || correcta !== q.correcta || clean.join("\u0001") !== q.opciones.join("\u0001");
+        // al tocar la pregunta, el aviso de la IA queda atendido; la cita ya no se da por comprobada
+        const { revisar: _r, ...rest } = q;
+        patch.payload = { ...rest, enunciado: enunciado.trim(), opciones: clean, correcta, fundamento: fundamento.trim(), explicacion: explicacion.trim(), ...(touched ? { editada: true } : {}) };
+      }
+      await db.update("ai_items", { id: item.id }, patch);
+      await onSaved();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={isTest ? tr("Editar pregunta") : tr("Cambiar de tema")} onClose={onClose} wide>
+      <form onSubmit={save} className="space-y-3" data-testid="bank-edit">
+        {isTest && (
+          <>
+            {q.revisar && (
+              <p className="rounded bg-red-50 px-2 py-1 text-sm text-red-800">
+                <b>{tr("Revisar")}:</b> {q.revisar}
+              </p>
+            )}
+            <Field label={tr("Enunciado")}>
+              <textarea className="input min-h-[5rem]" value={enunciado} onChange={(e) => setEnunciado(e.target.value)} required />
+            </Field>
+            <fieldset className="space-y-2">
+              <legend className="label">{tr("Opciones (marca la correcta)")}</legend>
+              {opciones.map((o, j) => (
+                <div key={j} className="flex items-center gap-2">
+                  <input type="radio" name="correcta" checked={correcta === j} onChange={() => setCorrecta(j)} aria-label={tr("Opción {l} correcta", { l: "abcdef"[j] })} />
+                  <span className="font-mono text-sm">{"abcdef"[j]})</span>
+                  <input className="input" value={o} onChange={(e) => setOpciones(opciones.map((x, k) => (k === j ? e.target.value : x)))} required />
+                  {opciones.length > 2 && (
+                    <button
+                      type="button"
+                      className="text-xs text-red-700 hover:underline"
+                      onClick={() => {
+                        setOpciones(opciones.filter((_, k) => k !== j));
+                        setCorrecta(correcta === j ? 0 : correcta > j ? correcta - 1 : correcta);
+                      }}
+                    >
+                      {tr("Quitar")}
+                    </button>
+                  )}
+                </div>
+              ))}
+              {opciones.length < 5 && (
+                <button type="button" className="btn btn-sm" onClick={() => setOpciones([...opciones, ""])}>
+                  + {tr("Añadir opción")}
+                </button>
+              )}
+            </fieldset>
+            <Field label={tr("Fundamento")} hint={tr("El artículo o epígrafe en que se basa.")}>
+              <input className="input" value={fundamento} onChange={(e) => setFundamento(e.target.value)} />
+            </Field>
+            <Field label={tr("Explicación")} hint={tr("Lo que lee el alumno al corregir.")}>
+              <textarea className="input min-h-[4rem]" value={explicacion} onChange={(e) => setExplicacion(e.target.value)} />
+            </Field>
+          </>
+        )}
+        <Field label={tr("Tema en el que está")}>
+          <select className="input" value={folder} onChange={(e) => setFolder(e.target.value)} data-testid="bank-edit-folder">
+            <option value={rootId ?? ""}>{root ? tr("{curso} (sin tema)", { curso: root.name }) : tr("Sin curso")}</option>
+            {places.map((x) => (
+              <option key={x.folder.id} value={x.folder.id}>
+                {"\u00A0\u00A0\u00A0".repeat(x.depth - 1) + x.folder.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <ErrorBox error={error} />
+        <div className="flex gap-2">
+          <button className="btn-primary" disabled={busy || !valid}>
+            {tr("Guardar")}
+          </button>
+          <button type="button" className="btn" onClick={onClose}>
+            {tr("Cancelar")}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

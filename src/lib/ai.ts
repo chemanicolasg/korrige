@@ -101,6 +101,8 @@ export type CheckedQuestion = TestQuestion & {
   sin_temario?: boolean;
   /** Aviso de la IA: la respuesta marcada podría no ser correcta o la norma puede haber cambiado. */
   revisar?: string;
+  /** El profesorado ha cambiado el enunciado, las opciones o la respuesta. */
+  editada?: boolean;
 };
 export interface AiItem {
   id: string;
