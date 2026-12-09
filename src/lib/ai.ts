@@ -488,3 +488,10 @@ export function itemsAsCsv(items: AiItem[]): string {
   const head = [tr("Tema"), tr("Contexto"), tr("Enunciado"), "A", "B", "C", "D", "E", tr("Respuesta correcta"), tr("Fundamento"), tr("Explicación"), tr("Examen oficial")];
   return "\uFEFF" + [head, ...rows].map((r) => r.map(cell).join(";")).join("\r\n");
 }
+
+/** De dónde viene un elemento del banco: examen oficial, tests que la academia ya tenía, o redactado por la IA. */
+export type ItemSource = "oficial" | "propia" | "ia";
+export function itemSource(i: Pick<AiItem, "payload">): ItemSource {
+  const p = i.payload as { origen?: string; importada?: boolean };
+  return p.origen ? "oficial" : p.importada ? "propia" : "ia";
+}

@@ -43,6 +43,8 @@ import {
   itemsAsCsv,
   itemsAsText,
   level,
+  ItemSource,
+  itemSource,
 } from "../../lib/ai";
 import { useSession } from "../AuthContext";
 import { EditItem, ExplainButton, ImportQuestions } from "./BankTools";
@@ -595,7 +597,7 @@ function QuestionCard({ n, q }: { n: number | string; q: CheckedQuestion }) {
         <div className="mt-2 space-y-1.5">
           <p>
             <span className="badge bg-brand-50 text-brand-800">
-              {q.origen ? `${tr("Examen oficial")} · ${q.origen}` : tr("Importada")}
+              {q.origen ? `${tr("Examen oficial")} · ${q.origen}` : tr("De vuestros tests")}
             </span>
           </p>
           {q.fundamento && (
@@ -761,7 +763,13 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
   const max = kind === "test" ? 100 : kind === "supuesto" ? 25 : 3;
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const min = kind === "supuesto" ? 5 : 1;
-  const shown = ctx.items.filter((i) => filter === "todo" || i.kind === filter);
+  const [source, setSource] = useState<"" | ItemSource>("");
+  const bySource = useMemo(() => {
+    const n = { oficial: 0, propia: 0, ia: 0 };
+    for (const i of ctx.items) n[itemSource(i)]++;
+    return n;
+  }, [ctx.items]);
+  const shown = ctx.items.filter((i) => (filter === "todo" || i.kind === filter) && (!source || itemSource(i) === source));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -855,6 +863,15 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
             <span className="mt-1 block text-sm text-slate-600">{tr("Subís un tema o una norma y la IA redacta preguntas y casos, con su respuesta y su artículo.")}</span>
           </button>
         </div>
+        <p className="mt-2 text-sm text-slate-600" data-testid="bank-temario">
+          {temarios.length
+            ? tr("Documentos de vuestro temario subidos: {n}.", { n: temarios.length })
+            : tr("Todavía no habéis subido temario.")}{" "}
+          {tr("Korrige trae los exámenes oficiales y los títulos de los temas; el contenido del temario lo subís vosotros y solo lo usa la IA para redactar y explicar preguntas. Los alumnos no lo ven.")}{" "}
+          <button type="button" className="font-medium text-brand-700 underline" onClick={goMaterials} data-testid="bank-temario-open">
+            {tr("Ver o subir temario")}
+          </button>
+        </p>
       </section>
       {gen && (
         <Modal title={tr("Generar preguntas con IA")} onClose={() => setGen(false)} wide>
@@ -1056,6 +1073,12 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
             <option value="supuesto">{tr("Supuestos tipo test")}</option>
             <option value="caso">{tr("Casos prácticos")}</option>
           </select>
+          <select className="input w-auto py-1.5" value={source} onChange={(e) => setSource(e.target.value as typeof source)} aria-label={tr("Procedencia")} data-testid="bank-source">
+            <option value="">{tr("Cualquier procedencia")}</option>
+            <option value="oficial">{tr("De exámenes oficiales ({n})", { n: bySource.oficial })}</option>
+            <option value="propia">{tr("De vuestros tests ({n})", { n: bySource.propia })}</option>
+            <option value="ia">{tr("Generadas con IA ({n})", { n: bySource.ia })}</option>
+          </select>
           <ExplainButton
             call={ctx.call}
             items={shown}
@@ -1115,6 +1138,7 @@ function Generate({ ctx, goMaterials }: { ctx: Ctx; goMaterials: () => void }) {
                     </span>
                   )}
                   {it.topic || tr("Sin tema")}
+                  {itemSource(it) === "ia" && <span className="ml-2 rounded bg-violet-50 px-1.5 py-0.5 text-violet-800">{tr("Generada con IA")}</span>}
                 </span>
                 <span className="flex shrink-0 gap-1">
                   <button className="btn-ghost btn-sm" onClick={() => setEditing(it)} data-testid="bank-edit-open">

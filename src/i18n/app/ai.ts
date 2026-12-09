@@ -623,6 +623,15 @@ export const ca: Record<string, string> = {
   "Montas un examen con preguntas del curso, envías el enlace y se corrige solo.": "Muntes un examen amb preguntes del curs, envies l’enllaç i es corregeix sol.",
   "Se muestran los de la oposición de este curso.": "Es mostren els de l’oposició d’aquest curs.",
   "Ver todos": "Veure’ls tots",
+  "Cualquier procedencia": "Qualsevol procedència",
+  "De exámenes oficiales ({n})": "D’exàmens oficials ({n})",
+  "De vuestros tests ({n})": "Dels vostres tests ({n})",
+  "Generadas con IA ({n})": "Generades amb IA ({n})",
+  "Generada con IA": "Generada amb IA",
+  "Documentos de vuestro temario subidos: {n}.": "Documents del vostre temari pujats: {n}.",
+  "Todavía no habéis subido temario.": "Encara no heu pujat temari.",
+  "Korrige trae los exámenes oficiales y los títulos de los temas; el contenido del temario lo subís vosotros y solo lo usa la IA para redactar y explicar preguntas. Los alumnos no lo ven.": "Korrige porta els exàmens oficials i els títols dels temes; el contingut del temari el pugeu vosaltres i només el fa servir la IA per redactar i explicar preguntes. Els alumnes no el veuen.",
+  "Ver o subir temario": "Veure o pujar temari",
 };
 
 export const en: Record<string, string> = {
@@ -1249,4 +1258,13 @@ export const en: Record<string, string> = {
   "Montas un examen con preguntas del curso, envías el enlace y se corrige solo.": "You build an exam from the course questions, send the link and it marks itself.",
   "Se muestran los de la oposición de este curso.": "Showing the ones for this course’s exam.",
   "Ver todos": "See all",
+  "Cualquier procedencia": "Any source",
+  "De exámenes oficiales ({n})": "From official exams ({n})",
+  "De vuestros tests ({n})": "From your own tests ({n})",
+  "Generadas con IA ({n})": "AI-generated ({n})",
+  "Generada con IA": "AI-generated",
+  "Documentos de vuestro temario subidos: {n}.": "Syllabus documents you have uploaded: {n}.",
+  "Todavía no habéis subido temario.": "You haven’t uploaded any syllabus yet.",
+  "Korrige trae los exámenes oficiales y los títulos de los temas; el contenido del temario lo subís vosotros y solo lo usa la IA para redactar y explicar preguntas. Los alumnos no lo ven.": "Korrige comes with the official exams and the topic titles; the syllabus content is uploaded by you and is only used by the AI to write and explain questions. Students never see it.",
+  "Ver o subir temario": "View or upload syllabus",
 };
