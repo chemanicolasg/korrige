@@ -633,6 +633,11 @@ export const ca: Record<string, string> = {
   "Korrige trae los exámenes oficiales y los títulos de los temas; el contenido del temario lo subís vosotros y solo lo usa la IA para redactar y explicar preguntas. Los alumnos no lo ven.": "Korrige porta els exàmens oficials i els títols dels temes; el contingut del temari el pugeu vosaltres i només el fa servir la IA per redactar i explicar preguntes. Els alumnes no el veuen.",
   "Ver o subir temario": "Veure o pujar temari",
   "Portal abierto": "Portal obert",
+  "o pegar el texto a mano": "o enganxar el text a mà",
+  "Al subir el archivo se lee su texto y se guarda solo, con el nombre del archivo como título: no hay que rellenar nada más.": "En pujar el fitxer se’n llegeix el text i es desa sol, amb el nom del fitxer com a títol: no cal omplir res més.",
+  "Guardado: «{t}» ({n} caracteres leídos).": "Desat: «{t}» ({n} caràcters llegits).",
+  "Ya se puede usar: en «Preguntas», pulsa «Nuevas, con IA».": "Ja es pot fer servir: a «Preguntes», prem «Noves, amb IA».",
+  "El contenido completo del tema o de la norma, tal cual: de ahí salen las preguntas. No sirve un resumen ni el índice.": "El contingut complet del tema o de la norma, tal qual: d’aquí surten les preguntes. No serveix un resum ni l’índex.",
 };
 
 export const en: Record<string, string> = {
@@ -1269,4 +1274,9 @@ export const en: Record<string, string> = {
   "Korrige trae los exámenes oficiales y los títulos de los temas; el contenido del temario lo subís vosotros y solo lo usa la IA para redactar y explicar preguntas. Los alumnos no lo ven.": "Korrige comes with the official exams and the topic titles; the syllabus content is uploaded by you and is only used by the AI to write and explain questions. Students never see it.",
   "Ver o subir temario": "View or upload syllabus",
   "Portal abierto": "Portal open",
+  "o pegar el texto a mano": "or paste the text by hand",
+  "Al subir el archivo se lee su texto y se guarda solo, con el nombre del archivo como título: no hay que rellenar nada más.": "When you upload the file its text is read and saved automatically, with the file name as the title: nothing else to fill in.",
+  "Guardado: «{t}» ({n} caracteres leídos).": "Saved: “{t}” ({n} characters read).",
+  "Ya se puede usar: en «Preguntas», pulsa «Nuevas, con IA».": "It is ready to use: in “Questions”, click “New, with AI”.",
+  "El contenido completo del tema o de la norma, tal cual: de ahí salen las preguntas. No sirve un resumen ni el índice.": "The full content of the topic or regulation, as is: questions are drawn from it. A summary or the table of contents will not do.",
 };

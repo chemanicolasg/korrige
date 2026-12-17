@@ -214,7 +214,11 @@ function MaterialForm({
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Pegar el texto a mano es la alternativa a subir el archivo: sus campos solo salen si se pide. */
+  const [paste, setPaste] = useState(false);
+  const [saved, setSaved] = useState<{ title: string; chars: number } | null>(null);
   const tooLong = content.length > MAX_MATERIAL_CHARS;
+  const manual = paste || !!content;
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -222,6 +226,7 @@ function MaterialForm({
     if (!file) return;
     setBusy(true);
     setError("");
+    setSaved(null);
     try {
       const text = (await extractText(file)).trim();
       const name = title.trim() || file.name.replace(/\.[^.]+$/, "").slice(0, 200);
@@ -229,6 +234,7 @@ function MaterialForm({
         // un archivo que se lee bien se guarda directamente: no hace falta pulsar «Guardar»
         await db.insert("ai_materials", { org_id: org.id, folder_id: folderId, kind, title: name, content: text });
         setTitle("");
+        setSaved({ title: name, chars: text.length });
         await onSaved();
       } else {
         // demasiado largo (o ya había texto escrito): se deja en el formulario para recortarlo
@@ -254,8 +260,10 @@ function MaterialForm({
         title: title.trim(),
         content: content.trim(),
       });
+      setSaved({ title: title.trim(), chars: content.trim().length });
       setTitle("");
       setContent("");
+      setPaste(false);
       await onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -266,7 +274,7 @@ function MaterialForm({
   return (
     <form onSubmit={submit} className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="btn cursor-pointer">
+        <label className={`${manual ? "btn" : "btn-primary"} cursor-pointer`} data-testid="material-upload">
           {busy ? tr("Leyendo…") : tr("Subir PDF o Word")}
           <input
             type="file"
@@ -276,54 +284,73 @@ function MaterialForm({
             disabled={busy}
           />
         </label>
-        <span className="text-xs text-slate-500">
-          {tr("o pega el texto abajo")}
-        </span>
+        {!manual && (
+          <button type="button" className="text-sm text-brand-800 underline" onClick={() => setPaste(true)} data-testid="material-paste">
+            {tr("o pegar el texto a mano")}
+          </button>
+        )}
       </div>
-      <Field label={tr("Título")}>
-        <input
-          className="input"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={200}
-          required
-          placeholder={
-            kind === "temario"
-              ? tr("Tema 4. Procedimiento administrativo")
-              : tr("Preguntas tipo test de ejemplo")
-          }
-        />
-      </Field>
-      <Field
-        label={tr("Texto")}
-        hint={
-          content
-            ? tr("{n} caracteres (máximo {max})", {
-                n: content.length.toLocaleString(),
-                max: MAX_MATERIAL_CHARS.toLocaleString(),
-              })
-            : undefined
-        }
-      >
-        <textarea
-          className="input min-h-[9rem] font-mono text-xs"
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          required
-          minLength={kind === "temario" ? 300 : 40}
-        />
-      </Field>
-      {tooLong && (
-        <Notice tone="warn">
-          {tr(
-            "El texto es demasiado largo. Divídelo por temas y sube cada tema por separado: así las preguntas salen más precisas.",
-          )}
-        </Notice>
+      {!manual && kind === "temario" && (
+        <p className="text-xs text-slate-500">{tr("Al subir el archivo se lee su texto y se guarda solo, con el nombre del archivo como título: no hay que rellenar nada más.")}</p>
       )}
       <ErrorBox error={error} />
-      <button className="btn-primary" disabled={busy || tooLong}>
-        {tr("Guardar")}
-      </button>
+      {saved && (
+        <div data-testid="material-saved">
+          <Notice tone="ok">
+            {tr("Guardado: «{t}» ({n} caracteres leídos).", { t: saved.title, n: saved.chars.toLocaleString() })}
+            {kind === "temario" && <> {tr("Ya se puede usar: en «Preguntas», pulsa «Nuevas, con IA».")}</>}
+          </Notice>
+        </div>
+      )}
+      {manual && (
+        <>
+        <Field label={tr("Título")}>
+          <input
+            className="input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={200}
+            required
+            placeholder={
+              kind === "temario"
+                ? tr("Tema 4. Procedimiento administrativo")
+                : tr("Preguntas tipo test de ejemplo")
+            }
+          />
+        </Field>
+        <Field
+          label={tr("Texto")}
+          hint={
+            content
+              ? tr("{n} caracteres (máximo {max})", {
+                  n: content.length.toLocaleString(),
+                  max: MAX_MATERIAL_CHARS.toLocaleString(),
+                })
+              : kind === "temario"
+                ? tr("El contenido completo del tema o de la norma, tal cual: de ahí salen las preguntas. No sirve un resumen ni el índice.")
+                : undefined
+          }
+        >
+          <textarea
+            className="input min-h-[9rem] font-mono text-xs"
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            required
+            minLength={kind === "temario" ? 300 : 40}
+          />
+        </Field>
+        {tooLong && (
+          <Notice tone="warn">
+            {tr(
+              "El texto es demasiado largo. Divídelo por temas y sube cada tema por separado: así las preguntas salen más precisas.",
+            )}
+          </Notice>
+        )}
+          <button className="btn-primary" disabled={busy || tooLong}>
+            {tr("Guardar")}
+          </button>
+        </>
+      )}
     </form>
   );
 }
